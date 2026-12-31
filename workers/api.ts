@@ -24,7 +24,7 @@ type WorkerEnv = Env & {
   AI?: { run(model: string, input: { messages: { role: string; content: string }[]; max_tokens: number }): Promise<unknown> }
   ABUSE_LIMIT: { limit(input: { key: string }): Promise<{ success: boolean }> }
   MEDIA_PUBLIC_BASE_URL?: string
-  ADMIN_SECRET?: string
+  ADMIN_HOST?: string
   ADMIN_JWT_SECRET?: string
   ADMIN_WALLETS?: string
   ALLOWED_ORIGIN?: string
@@ -158,7 +158,7 @@ async function hmacSha256Base64Url(secret: string, data: string): Promise<string
 }
 
 async function signWorkerAdminToken(secret: string, sub: string): Promise<string> {
-  const payload = btoa(JSON.stringify({ sub, exp: Date.now() + 12 * 3600_000 }))
+  const payload = btoa(JSON.stringify({ sub, exp: Date.now() + 3600_000 }))
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   const sig = await hmacSha256Base64Url(secret, payload)
   return `${payload}.${sig}`
@@ -195,19 +195,6 @@ function isSafeHttpUrl(raw: unknown, allowRelativeMedia = false): boolean {
   } catch {
     return false
   }
-}
-
-async function timingSafeEqualStr(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder()
-  const [da, db] = await Promise.all([
-    crypto.subtle.digest('SHA-256', enc.encode(a)),
-    crypto.subtle.digest('SHA-256', enc.encode(b)),
-  ])
-  const ba = new Uint8Array(da)
-  const bb = new Uint8Array(db)
-  let diff = 0
-  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i]
-  return diff === 0
 }
 
 function resolveCorsHeaders(request: Request, env: WorkerEnv, isAdminRoute: boolean): Record<string, string> {
@@ -415,6 +402,7 @@ export default {
     const url = new URL(request.url)
     const path = url.pathname
     const isAdminRoute = path.startsWith('/api/admin/')
+    if (isAdminRoute && url.host !== env.ADMIN_HOST) return new Response(null, {status:404})
     const cors = resolveCorsHeaders(request, env, isAdminRoute)
     const json = (data: unknown, status = 200) => jsonResponse(data, status, cors)
 
@@ -843,27 +831,18 @@ export default {
         crypto.getRandomValues(nonceBytes)
         const nonce = Array.from(nonceBytes, b => b.toString(16).padStart(2, '0')).join('')
         await env.DB.prepare('INSERT INTO admin_nonces (nonce, expires_at) VALUES (?, ?)').bind(nonce, now + 5 * 60_000).run()
-        const message = `GoodBurn Admin Sign-In\nNonce: ${nonce}`
+        const message = `GoodBurn Ink Admin Sign-In at ${url.host}\nNonce: ${nonce}`
         return json({ nonce, message })
       }
 
-      // Admin Login (Supports ADMIN_SECRET OR SIWE wallet signature)
+      // Admin login with wallet signature
       if (path === '/api/admin/login' && request.method === 'POST') {
-        const parsed = await readJsonBody<{ address?: string; signature?: `0x${string}`; nonce?: string; secret?: string }>(request)
+        const parsed = await readJsonBody<{ address?: string; signature?: `0x${string}`; nonce?: string }>(request)
         if (!parsed.ok) return json({ error: 'Invalid JSON body' }, 400)
         const body = parsed.data
 
         const jwtSecret = env.ADMIN_JWT_SECRET
-        if (!jwtSecret) return json({ error: 'ADMIN_JWT_SECRET or ADMIN_SECRET not configured on Worker' }, 503)
-
-        if (body.secret) {
-          if (!env.ADMIN_SECRET) return json({ error: 'ADMIN_SECRET not configured on Worker' }, 503)
-          if (!(await timingSafeEqualStr(body.secret, env.ADMIN_SECRET))) {
-            return json({ error: 'Invalid admin secret' }, 403)
-          }
-          const token = await signWorkerAdminToken(jwtSecret, 'admin-secret')
-          return json({ token, adminId: 'admin-secret' })
-        }
+        if (!jwtSecret) return json({ error: 'Admin sign-in unavailable' }, 503)
 
         if (!body.address || !body.signature || !body.nonce) {
           return json({ error: 'address, signature, and nonce are required' }, 400)
@@ -880,7 +859,7 @@ export default {
           return json({ error: 'Wallet is not in ADMIN_WALLETS allowlist' }, 403)
         }
 
-        const message = `GoodBurn Admin Sign-In\nNonce: ${body.nonce}`
+        const message = `GoodBurn Ink Admin Sign-In at ${url.host}\nNonce: ${body.nonce}`
         const sigOk = await verifyMessage({
           address: body.address as `0x${string}`,
           message,
@@ -902,7 +881,7 @@ export default {
         const auth = request.headers.get('Authorization') || ''
         const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
         const adminSub = jwtSecret && token ? await verifyWorkerAdminToken(jwtSecret, token) : null
-        if (!adminSub) return json({ error: 'Admin authentication required' }, 401)
+        if (!adminSub || !env.ADMIN_WALLETS?.toLowerCase().split(',').map(a => a.trim()).includes(adminSub)) return json({ error: 'Admin authentication required' }, 401)
 
         if (path === '/api/admin/requests' && request.method === 'GET') {
           const chainId = url.searchParams.get('chainId')

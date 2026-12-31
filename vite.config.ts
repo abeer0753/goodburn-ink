@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import path from 'path'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
-export default defineConfig({
+export default defineConfig(({mode}) => ({
   plugins: [react(), nodePolyfills()],
   resolve: {
     alias: {
@@ -36,6 +36,7 @@ export default defineConfig({
     ],
   },
   build: {
+    copyPublicDir: mode !== 'ink-admin',
     rollupOptions: {
       output: {
         manualChunks: {
@@ -57,4 +58,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

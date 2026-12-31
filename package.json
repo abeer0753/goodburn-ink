@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:admin": "vite build --mode ink-admin --outDir scratch/admin-dist && node scripts/admin-assets.mjs",
     "server": "node --env-file-if-exists=.env ./node_modules/jiti/bin/jiti.js ./server/index.ts",
     "server:test": "jiti ./server/backend.test.ts",
     "finance:test": "jiti ./server/finance.test.ts && jiti ./server/finance-worker.test.ts",
@@ -44,6 +45,7 @@
     "express": "^5.3.0",
     "framer-motion": "^11.15.0",
     "gsap": "^3.15.1",
+    "jose": "6.2.14",
     "lucide-react": "^0.468.0",
     "motion": "^14.14.0",
     "pullcord": "0.1.0",

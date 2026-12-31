@@ -3,7 +3,7 @@
  */
 
 import './tracing'
-import './console-capture'
+if (import.meta.env.DEV) void import('./console-capture')
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -13,10 +13,11 @@ import { ConnectKitProvider } from 'connectkit'
 import { Toaster } from 'sonner'
 import { MotionConfig } from 'framer-motion'
 import { config } from './config'
-import App from './App'
+import { lazy, Suspense } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './index.css'
 
+const App = import.meta.env.MODE === 'ink-admin' ? lazy(() => import('./AdminApp')) : lazy(() => import('./App'))
 const queryClient = new QueryClient()
 
 createRoot(document.getElementById('root')!).render(
@@ -26,7 +27,7 @@ createRoot(document.getElementById('root')!).render(
         <QueryClientProvider client={queryClient}>
           <ConnectKitProvider>
             <MotionConfig reducedMotion="user">
-              <App />
+              <Suspense fallback={null}><App /></Suspense>
             </MotionConfig>
             <Toaster position="top-center" />
           </ConnectKitProvider>

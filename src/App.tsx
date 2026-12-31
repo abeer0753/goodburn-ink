@@ -27,7 +27,7 @@ const OnchainMatchModal  = lazy(() => import('./components/OnchainMatchModal').t
 const SwipeTab           = lazy(() => import('./components/SwipeTab').then(m => ({ default: m.SwipeTab })))
 const UploadTab          = lazy(() => import('./components/UploadTab').then(m => ({ default: m.UploadTab })))
 const LeaderboardTab     = lazy(() => import('./components/LeaderboardTab').then(m => ({ default: m.LeaderboardTab })))
-const AdminTab           = lazy(() => import('./components/AdminTab').then(m => ({ default: m.AdminTab })))
+
 const ProfileDrawer      = lazy(() => import('./components/ProfileDrawer').then(m => ({ default: m.ProfileDrawer })))
 const PaySheet           = lazy(() => import('./components/PaySheet').then(m => ({ default: m.PaySheet })))
 import type { Tab, Bill, Category } from './types'
@@ -74,13 +74,7 @@ const TAB_PATH: Record<Tab, string> = {
   admin: '/admin',
 }
 
-function isAdminHost(): boolean {
-  if (typeof window === 'undefined') return false
-  return window.location.hostname.toLowerCase() === 'admin.goodburn.online'
-}
-
 function parseTabFromPath(pathname: string): Tab {
-  if (isAdminHost()) return 'admin'
   const norm = pathname.replace(/\/+$/, '') || '/'
   if (norm === '/mybills') return 'mybills'
   if (norm === '/admin') return 'home'
@@ -108,9 +102,8 @@ export default function App() {
     if (typeof window !== 'undefined') return parseTabFromPath(window.location.pathname)
     return 'home'
   })
-  const adminHost = isAdminHost()
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
-    if (adminHost || focusBillId) return false
+    if (focusBillId) return false
     if (typeof window !== 'undefined') return parseTabFromPath(window.location.pathname) === 'home'
     return true
   })
@@ -508,11 +501,6 @@ export default function App() {
           <LeaderboardTab leaderboard={leaderboard} activity={activity} loading={loading} />
         </ErrorBoundary>
       )}
-      {tab === 'admin' && adminHost && (
-        <ErrorBoundary fallbackTitle="Admin Dashboard Error">
-          <AdminTab adminAddress={address} onSynced={() => { void refetch() }} />
-        </ErrorBoundary>
-      )}
       </Suspense>
     </div>
   )
@@ -684,21 +672,6 @@ export default function App() {
                   style={{ ...btn, border: '1px solid var(--rose)', background: 'rgba(255,107,139,.12)', color: 'var(--rose)', padding: '7px 10px', fontSize: 11 }}
                 >
                   Switch to Ink Mainnet
-                </button>
-              )}
-
-              {adminHost && (
-                <button
-                  type="button"
-                  onClick={() => setTab(tab === 'admin' ? 'swipe' : 'admin')}
-                  style={{
-                    ...btn,
-                    padding: '7px 11px',
-                    fontSize: 12,
-                    ...(tab === 'admin' ? { background: 'var(--text-primary)', color: 'var(--surface)' } : {}),
-                  }}
-                >
-                  {tab === 'admin' ? '← Back' : 'Admin'}
                 </button>
               )}
 

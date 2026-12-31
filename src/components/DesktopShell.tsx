@@ -11,7 +11,6 @@ import {
   KeyRound,
   Layers,
   Receipt,
-  ShieldCheck,
   Trophy,
   User,
   Wallet,
@@ -65,7 +64,7 @@ export function DesktopShell({
   const { display: usdcDisplay } = useUSDCBalance(address)
   const isMainnet = !isWrongChain
 
-  const isAdminHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase() === 'admin.goodburn.online'
+
 
   const finance = ['defi','swap','bridge','xstocks','agent'].includes(currentTab)
   const donorNav: NavItem[] = [
@@ -75,7 +74,7 @@ export function DesktopShell({
     { id: 'leaderboard', label: 'Benefactors',     icon: Trophy },
     { id: 'defi', label: 'DeFi', icon: ArrowLeftRight },
     ...(!finance ? [{ id: 'agent' as Tab, label: 'Billionaire Agent', icon: Bot }] : []),
-    ...(isAdminHost ? [{ id: 'admin' as Tab, label: 'Admin Verify', icon: ShieldCheck }] : []),
+
   ]
 
   function openRequesterWorkspace() {

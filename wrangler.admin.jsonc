@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "goodburn-ink-admin",
+  "main": "workers/admin.ts",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./scratch/admin-dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "vars": {
+    "ADMIN_HOST": "goodburn-ink-admin.goodburn-app.workers.dev",
+    "ACCESS_ISSUER": "https://ancient-wind-acc4.cloudflareaccess.com",
+    "ACCESS_AUD": "c1717b006038d012426e277314e2b6fc046608496749631e5777a9fa389c4bda",
+    "INK_MAINNET_RPC": "https://rpc-gel.inkonchain.com",
+    "GOODBURN_INK_MAINNET_ADDRESS": "0xb3A0bC75AaF3796b6b318db5944348efc99eB465"
+  },
+  "ratelimits": [{ "name":"ABUSE_LIMIT", "namespace_id":"60831212", "simple":{"limit":12,"period":60} }],
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "goodburn-ink-db",
+    "database_id": "05e8b9e8-389b-4691-ae00-6263b69393bb"
+  }],
+  "r2_buckets": [{"binding":"MEDIA","bucket_name":"goodburn-ink-media"}]
+}

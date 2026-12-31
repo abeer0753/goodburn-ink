@@ -11,7 +11,6 @@ import {
   Link2,
   Lock,
   LogOut,
-  KeyRound,
   CreditCard,
 } from 'lucide-react'
 import type { StoredRequest } from '../../server/localStore'
@@ -25,7 +24,7 @@ interface AdminTabProps {
 
 type AdminFilter = 'pending_review' | 'needs_manual' | 'all' | 'verified' | 'rejected'
 
-const ADMIN_TOKEN_KEY = 'goodburn_admin_token'
+
 
 function safeHttpUrl(raw?: string | null, allowRelativeMedia = false): string | null {
   if (!raw) return null
@@ -42,16 +41,13 @@ function safeHttpUrl(raw?: string | null, allowRelativeMedia = false): string | 
 }
 
 export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
-  const isLocalPreview = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
+
   const { signMessageAsync } = useSignMessage()
   const { address: publisher, chainId: walletChainId } = useAccount()
   const { switchChainAsync } = useSwitchChain()
   const { writeContractAsync } = useWriteContract()
   const publicClient = usePublicClient({ chainId: INK_MAINNET_ID })
-  const [token, setToken] = useState<string | null>(() => {
-    try { return sessionStorage.getItem(ADMIN_TOKEN_KEY) } catch { return null }
-  })
-  const [secretInput, setSecretInput] = useState('')
+  const [token, saveToken] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
 
@@ -62,14 +58,6 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [publishRetry, setPublishRetry] = useState<Record<string, { txHash: string; onchainBillId: string; publisher: string }>>({})
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-
-  const saveToken = (t: string | null) => {
-    setToken(t)
-    try {
-      if (t) sessionStorage.setItem(ADMIN_TOKEN_KEY, t)
-      else sessionStorage.removeItem(ADMIN_TOKEN_KEY)
-    } catch { /* ignore */ }
-  }
 
   const loadRequests = useCallback(async () => {
     if (!token) return
@@ -109,7 +97,7 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
 
   async function handleWalletLogin() {
     if (!adminAddress) {
-      setAuthError('Connect your admin wallet first, or use the Admin Passkey below.')
+      setAuthError('Connect your admin wallet first.')
       return
     }
     setAuthBusy(true)
@@ -129,28 +117,6 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
       saveToken(data.token)
     } catch (e) {
       setAuthError(e instanceof Error ? e.message : 'Wallet sign-in cancelled')
-    } finally {
-      setAuthBusy(false)
-    }
-  }
-
-  async function handleSecretLogin(e: React.FormEvent) {
-    e.preventDefault()
-    if (!secretInput.trim()) return
-    setAuthBusy(true)
-    setAuthError(null)
-    try {
-      const loginRes = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ secret: secretInput.trim() }),
-      })
-      const data = (await loginRes.json()) as { token?: string; error?: string }
-      if (!loginRes.ok || !data.token) throw new Error(data.error || 'Invalid admin secret')
-      setSecretInput('')
-      saveToken(data.token)
-    } catch (e) {
-      setAuthError(e instanceof Error ? e.message : 'Sign-in failed')
     } finally {
       setAuthBusy(false)
     }
@@ -292,8 +258,8 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
             </div>
           )}
 
-          {!isLocalPreview && !adminAddress && <p>Connect your admin wallet at the top right to sign in.</p>}
-          {!isLocalPreview && adminAddress && <button
+          {!adminAddress && <p>Connect your admin wallet at the top right to sign in.</p>}
+          {adminAddress && <button
             type="button"
             disabled={authBusy}
             onClick={() => void handleWalletLogin()}
@@ -314,46 +280,6 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
             Sign In with Wallet ({formatAddress(adminAddress)})
           </button>}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0', color: 'var(--text-secondary)', fontSize: 11, fontWeight: 700 }}>
-            <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-            <span>{isLocalPreview ? 'LOCAL ADMIN PASSKEY' : 'OR ADMIN PASSKEY'}</span>
-            <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-          </div>
-
-          <form onSubmit={e => void handleSecretLogin(e)} style={{ display: 'flex', gap: 8 }}>
-            <div style={{ position: 'relative', flex: 1 }}>
-              <KeyRound size={14} color="var(--text-secondary)" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-              <input
-                type="password"
-                placeholder="Enter ADMIN_SECRET"
-                value={secretInput}
-                onChange={e => setSecretInput(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '9px 10px 9px 30px',
-                  borderRadius: 9,
-                  border: '1px solid var(--border-strong)',
-                  fontSize: 12.5,
-                }}
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={authBusy || !secretInput.trim()}
-              style={{
-                padding: '9px 14px',
-                borderRadius: 9,
-                border: '1px solid var(--border-strong)',
-                background: '#181715',
-                color: '#fff',
-                fontSize: 12.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Unlock
-            </button>
-          </form>
         </div>
       </div>
     )
@@ -413,7 +339,7 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
           </button>
           <button
             type="button"
-            onClick={() => saveToken(null)}
+            onClick={() => {saveToken(null);window.location.assign('/cdn-cgi/access/logout')}}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
