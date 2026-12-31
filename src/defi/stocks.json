@@ -1,0 +1,98 @@
+[
+  {
+    "symbol": "NVDAx",
+    "address": "0xc845b2894dBddd03858fd2D643B4eF725fE0849d",
+    "decimals": 18,
+    "name": "NVIDIA"
+  },
+  {
+    "symbol": "TSLAx",
+    "address": "0x8aD3c73F833d3F9A523aB01476625F269aEB7Cf0",
+    "decimals": 18,
+    "name": "Tesla"
+  },
+  {
+    "symbol": "AAPLx",
+    "address": "0x9d275685dC284C8eB1C79f6ABA7a63Dc75ec890a",
+    "decimals": 18,
+    "name": "Apple"
+  },
+  {
+    "symbol": "QQQx",
+    "address": "0xa753A7395cAe905Cd615Da0B82A53E0560f250af",
+    "decimals": 18,
+    "name": "Nasdaq"
+  },
+  {
+    "symbol": "MSFTx",
+    "address": "0x5621737f42dAE558b81269FcB9E9E70c19Aa6b35",
+    "decimals": 18,
+    "name": "Microsoft"
+  },
+  {
+    "symbol": "AMZNx",
+    "address": "0x3557Ba345B01EFa20A1bdDC61F573BFD87195081",
+    "decimals": 18,
+    "name": "Amazon.com"
+  },
+  {
+    "symbol": "GOOGLx",
+    "address": "0xe92f673Ca36C5E2Efd2DE7628f815f84807e803F",
+    "decimals": 18,
+    "name": "Alphabet"
+  },
+  {
+    "symbol": "METAx",
+    "address": "0x96702be57Cd9777f835117a809C7124fe4ec989A",
+    "decimals": 18,
+    "name": "Meta"
+  },
+  {
+    "symbol": "COINx",
+    "address": "0x364f210f430eC2448Fc68A49203040F6124096F0",
+    "decimals": 18,
+    "name": "Coinbase"
+  },
+  {
+    "symbol": "MSTRx",
+    "address": "0xAE2f842EF90C0d5213259Ab82639D5BBF649b08E",
+    "decimals": 18,
+    "name": "MicroStrategy"
+  },
+  {
+    "symbol": "NFLXx",
+    "address": "0xA6a65AC27E76cD53cB790473E4345c46e5eBf961",
+    "decimals": 18,
+    "name": "Netflix"
+  },
+  {
+    "symbol": "PLTRx",
+    "address": "0x6d482CeC5f9dd1f05CCee9Fd3ff79B246170F8e2",
+    "decimals": 18,
+    "name": "Palantir"
+  },
+  {
+    "symbol": "GLDx",
+    "address": "0x2380F2673C640fB67E2d6B55B44C62F0E0e69DA9",
+    "decimals": 18,
+    "name": "Gold"
+  },
+  {
+    "symbol": "AMDx",
+    "address": "0x3522513E5F146a2006e2901b05f16B2821485E19",
+    "decimals": 18,
+    "name": "AMD"
+  },
+  {
+    "symbol": "TSMx",
+    "address": "0x9e3bf4Ecfc44EeDD624F26656B6736a3F093b073",
+    "decimals": 18,
+    "name": "TSMC"
+  },
+  {
+    "symbol": "HOODx",
+    "address": "0xE1385FDd5ffB10081Cd52C56584F25EFa9084015",
+    "decimals": 18,
+    "name": "Robinhood"
+  }
+]

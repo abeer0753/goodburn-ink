@@ -67,6 +67,12 @@ app.use('/api', (req, res, next) => {
   next()
 })
 
+import { marketHistory } from './market'
+app.get('/api/market', async (req, res) => {
+  const result = await marketHistory(String(req.query.symbol), String(req.query.period))
+  res.status(result.status).json(result.data)
+})
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, ts: Date.now() })
 })

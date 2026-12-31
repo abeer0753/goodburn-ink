@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
+import type { Market } from '../defi/assets'
+import '../defi/finance.css'
 import { Check, Loader2, Zap } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatUnits, parseUnits } from 'viem'
@@ -11,16 +13,21 @@ import { useAccount } from 'wagmi'
 import { recordPaidRequest } from '../request-link'
 import { AmountReadout, AmountSlider } from './ui/amount-slider'
 
+const Exchange = lazy(()=>import('../defi/Exchange').then(m=>({default:m.Exchange})))
 const spring  = { type: 'spring' as const, stiffness: 380, damping: 38 }
 const ACCENT  = 'var(--primary)'
 
 interface PaySheetProps {
+  initialFunding?: Market
+  initialStock?: string
   bill:          Bill | null
   onClose:       () => void
   onSuccess:     () => void
 }
 
-export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
+export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStock }: PaySheetProps) {
+  const [funding,setFunding]=useState<Market|undefined>(initialFunding)
+  const [routing,setRouting]=useState(false)
   const { address } = useAccount()
   const [txNote,     setTxNote]     = useState('')
   const [mode,       setMode]       = useState<'full' | 'partial'>('full')
@@ -44,7 +51,7 @@ export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
   const remaining  = bill ? bill.amount - bill.funded : 0n
   const remFloat   = parseFloat(formatUnits(remaining, USDC_DECIMALS))
   const remDisplay = remFloat.toLocaleString('en-US', { minimumFractionDigits: 2 })
-  const fullAmt    = remFloat.toFixed(6)
+  const fullAmt    = formatUnits(remaining,USDC_DECIMALS)
   const sliderMin  = 1
   const sliderMax  = Math.max(1, Math.floor(remFloat))
   const sliderVal  = Math.min(sliderMax, Math.max(0, Math.round(parseFloat(partialAmt || '0') || 0)))
@@ -124,6 +131,8 @@ export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
   }
 
   function handleClose() {
+    if(routing||isPending||isConfirming)return
+    setFunding(initialFunding)
     if (recordState === 'syncing' || recordState === 'error') return
     if (isSuccess) onSuccess()
     reset()
@@ -277,6 +286,20 @@ export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
                     </div>
                   )}
 
+                  <div className="fin-fund">
+                    <small>Fund this bill · Ink USDC</small>
+                    <nav aria-label="Funding source">
+                      {(['bridge','swap','xstocks'] as const).map(m=><button type="button" key={m}
+                        disabled={routing||isPending||isConfirming} aria-pressed={funding===m}
+                        onClick={()=>setFunding(funding===m?undefined:m)}>
+                        {{bridge:'Bridge',swap:'Swap ETH',xstocks:'xStocks'}[m]}</button>)}
+                    </nav>
+                    {funding&&<Suspense fallback={<p>Loading routes…</p>}>
+                      <p>Step 1 · Receive USDC in your wallet. Step 2 · Confirm your payment below.</p>
+                      <Exchange key={funding} mode={funding} stock={initialStock} onBusy={setRouting}
+                        needed={(mode==='full'?remaining:partialAmountBigInt)-balance}/>
+                    </Suspense>}
+                  </div>
                   {/* note */}
                   <input
                     type="text" value={txNote}
@@ -290,7 +313,7 @@ export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
                   {/* errors */}
                   {!hasEnough && (
                     <p style={{ fontSize: 13, textAlign: 'center', color: 'var(--danger)', marginBottom: 12 }}>
-                      Insufficient USDC. Use "Get test USDC" in the sidebar.
+                      Insufficient Ink USDC. Bridge funds or swap an asset above.
                     </p>
                   )}
                   {error && (
@@ -309,17 +332,17 @@ export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
                   )}
 
                   {/* Pre-approve banner — shown when not yet pre-approved */}
-                  {!bill.contractAddress && !isApproved && !preApprove.isApproved && (
+                  {!funding && !bill.contractAddress && !isApproved && !preApprove.isApproved && (
                     <div style={{ background: 'rgba(233,200,128,.07)', border: '1px solid rgba(233,200,128,.2)', borderRadius: 14, padding: '12px 14px', marginBottom: 4 }}>
                       <p style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--gold)', fontWeight: 600, marginBottom: 6 }}>
                         <Zap size={14} strokeWidth={1.75} /> Enable instant payments
                       </p>
                       <p style={{ fontSize: 11, color: 'var(--mute)', marginBottom: 10, lineHeight: 1.5 }}>
-                        Approve once — then every future bill pays with one click, no wallet popup.
+                        Optional unlimited USDC allowance for GoodBurn. Each payment still requires your wallet signature.
                       </p>
                       <button
                         onClick={() => { void preApprove.preApprove() }}
-                        disabled={preApprove.isPending || preApprove.isConfirming}
+                        disabled={routing || preApprove.isPending || preApprove.isConfirming}
                         style={{
                           width: '100%', background: 'rgba(233,200,128,.15)', border: '1px solid rgba(233,200,128,.4)',
                           color: 'var(--gold)', borderRadius: 12, padding: '10px 0', fontSize: 13, fontWeight: 700,
@@ -337,7 +360,7 @@ export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
 
                   {(isApproved || preApprove.isApproved) && (
                     <p style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: 11, color: 'var(--ok)', fontWeight: 600, marginBottom: 6 }}>
-                      <Zap size={13} strokeWidth={1.75} /> Instant pay enabled — no extra confirmation needed
+                      <Zap size={13} strokeWidth={1.75} /> USDC approved · Confirm payment in your wallet
                     </p>
                   )}
 
@@ -354,7 +377,7 @@ export function PaySheet({ bill, onClose, onSuccess }: PaySheetProps) {
 
                   <button
                     onClick={() => { void handlePay() }}
-                    disabled={isPending || isConfirming || !hasEnough}
+                    disabled={routing || isPending || isConfirming || !hasEnough}
                     className="gb-sheet-btn-primary"
                   >
                     {isPending ? <><Loader2 size={16} className="animate-spin" /> Confirm in wallet…</>

@@ -1,0 +1,34 @@
+import { zeroAddress, type Address } from 'viem'
+import { ink, mainnet, optimism, arbitrum } from 'viem/chains'
+import { USDC_ADDRESS } from '../contract'
+import stockList from './stocks.json'
+
+export const networks = [ink, mainnet, arbitrum, optimism]
+export type Asset = { address: Address; symbol: string; decimals: number; name: string }
+export const eth: Asset = { address: zeroAddress, symbol: 'ETH', decimals: 18, name: 'Ether' }
+export const usdc: Asset = { address: USDC_ADDRESS, symbol: 'USDC', decimals: 6, name: 'USD Coin' }
+const nativeUSD: Record<number, Address> = {
+  1: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+  42161: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+  10: '0x0b2c639c533813f4aa9d7837caf62653d097ff85',
+  57073: USDC_ADDRESS,
+}
+// Backed public assets by symbol, checked against Ink ERC-20 symbol + decimals.
+// Never accept arbitrary addresses or substitute tokens by ticker from a quote.
+export const stocks = stockList as Asset[]
+export function asset(symbol: string, chain: number): Asset {
+  if (!nativeUSD[chain]) throw Error('Unsupported network')
+  if (symbol === 'ETH') return eth
+  if (symbol === 'USDC') return { ...usdc, address: nativeUSD[chain] }
+  const stock = stocks.find((s) => s.symbol === symbol)
+  if (chain !== 57073 || !stock) throw Error('Unsupported asset')
+  return stock
+}
+export function amountRaw(s: string, decimals: number): bigint {
+  if (!/^\d{1,18}(\.\d+)?$/.test(s)) return 0n
+  const [whole, part = ''] = s.split('.')
+  if (part.length > decimals) return 0n
+  return BigInt(whole + part.padEnd(decimals, '0'))
+}
+export type Market = 'bridge' | 'swap' | 'xstocks'
+export type Pair = { from: number; to: number; sell: Asset; buy: Asset; amount: bigint; account: Address }

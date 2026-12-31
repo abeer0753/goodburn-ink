@@ -1,0 +1,285 @@
+.finance,
+.fin-fund {
+  --violet: #6841cd;
+  --tint: color-mix(in srgb, #8961ed 10%, var(--card));
+  color: var(--ink);
+  font: 500 14px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.finance {
+  max-width: 1060px;
+  width: 100%;
+  margin: auto;
+  padding: clamp(14px, 3vw, 42px) clamp(14px, 3vw, 38px) 110px;
+  text-align: left;
+}
+.finance header,
+.fin-row,
+.finance nav,
+.fin-fund nav,
+.fin-action,
+.fin-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.finance header {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0 22px;
+}
+.finance h1 {
+  font:
+    600 clamp(48px, 8cqw, 80px) / 1 Georgia,
+    serif;
+  letter-spacing: -0.065em;
+  margin: 4px 0;
+}
+.finance h2 {
+  font:
+    600 clamp(22px, 3.5cqw, 32px) / 1.12 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  margin: 6px 0;
+}
+.finance header small {
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  font-size: 11px;
+}
+.finance nav,
+.fin-fund nav {
+  margin: 20px 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  background: var(--tint);
+  border-radius: 15px;
+  padding: 5px;
+}
+.fin-fund nav {
+  margin: 8px 0;
+  grid-template-columns: repeat(3, 1fr);
+}
+.fin-fund {
+  margin: 12px 0 18px;
+}
+.finance button,
+.fin-fund button {
+  cursor: pointer;
+  color: inherit;
+  font-weight: 650;
+  transition: background 0.18s;
+}
+.finance nav button,
+.fin-fund nav button {
+  display: flex;
+  gap: 7px;
+  justify-content: center;
+  align-items: center;
+  padding: 12px 3px;
+  border-radius: 11px;
+  font-size: clamp(12px, 2cqw, 15px);
+}
+.finance nav button[aria-pressed='true'],
+.fin-fund nav button[aria-pressed='true'],
+.finance .fin-action,
+.fin-fund .fin-action {
+  background: var(--violet);
+  color: white;
+}
+.finance button:disabled,
+.fin-fund button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.fin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.fin-card {
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 22px;
+  padding: clamp(16px, 3cqw, 30px);
+  min-width: 0;
+  box-shadow: var(--shadow-sm);
+}
+.fin-card p,
+.fin-fund p,
+.finance small,
+.fin-fund small {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mute);
+  overflow-wrap: anywhere;
+}
+.fin-card p,
+.fin-fund p {
+  margin: 10px 0 16px;
+}
+.fin-card a,
+.fin-fund a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fin-card fieldset,
+.fin-fund fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.fin-card select,
+.fin-fund select,
+.finance label input:not([type='checkbox']),
+.fin-search {
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 9px 10px;
+  border-radius: 12px;
+  min-width: 0;
+}
+.finance .fin-row input {
+  width: 38%;
+  text-align: right;
+}
+.fin-card select,
+.fin-fund select {
+  max-width: 55%;
+  appearance: auto;
+  background-image: none !important;
+}
+.fin-row {
+  min-width: 0;
+  margin: 8px 0;
+}
+.fin-side,
+.fin-info {
+  background: var(--tint);
+  border: 1px solid var(--line);
+  padding: 14px 16px;
+  border-radius: 16px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.fin-side .fin-row {
+  margin: 2px 0 5px;
+}
+.fin-side .fin-row:first-child,
+.fin-side small {
+  font-size: 12px;
+  color: var(--mute);
+}
+.fin-side .fin-row input,
+.fin-side output {
+  border: 0;
+  background: none;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  width: 100%;
+  font: 650 clamp(22px, 5cqw, 32px) / 1.15 var(--sans);
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  padding: 0;
+}
+.fin-side strong {
+  font-size: 17px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fin-side strong :is(svg,img){width:23px;height:23px;border-radius:50%}
+.fin-trade .fin-flip {
+  display: grid;
+  position: relative;
+  place-items: center;
+  border: 1px solid var(--line);
+  background: var(--card);
+  width: 38px;
+  height: 38px;
+  margin: -22px auto;
+  border-radius: 50%;
+}
+.fin-action,
+.fin-secondary {
+  margin: 14px 0 6px;
+  justify-content: center;
+  width: 100%;
+  padding: 14px;
+  border-radius: 28px;
+  font-size: 15px;
+}
+.fin-secondary {
+  border: 1px solid var(--line);
+}
+.fin-search {
+  width: 100%;
+  margin: 14px 0;
+}
+.fin-list {
+  max-height: 400px;
+  overflow: auto;
+}
+.fin-list button,
+.fin-tile,
+.fin-review {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 15px 4px;
+  text-align: left;
+  width: 100%;
+}
+.fin-list button strong {
+  white-space: nowrap;
+}
+.fin-list button svg {
+  display: inline;
+}
+.fin-list button:hover,
+.fin-tile:hover,
+.fin-secondary:hover {
+  background: var(--tint);
+}
+.fin-tile span {
+  flex: 1;
+}
+.fin-tile b {
+  font-size: 16px;
+  display: block;
+}
+.fin-tile > svg:first-child {
+  background: var(--tint);
+  width: 43px;
+  height: 43px;
+  border-radius: 12px;
+  padding: 10px;
+}
+.fin-info {
+  font-size: 13px;
+}
+@container (max-width:690px) {
+  .fin-grid {
+    grid-template-columns: 1fr;
+  }
+  .finance nav button {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .finance header small {
+    font-size: 10px;
+  }
+  .finance header h2 {
+    font-size: 20px;
+  }
+  .fin-list {
+    max-height: 310px;
+  }
+}

@@ -61,7 +61,9 @@ function NetworkPill() {
   )
 }
 
+const FinanceHub = lazy(() => import('./defi/Hub').then(m => ({default:m.Hub})))
 const TAB_PATH: Record<Tab, string> = {
+  defi:'/defi', bridge:'/bridge', swap:'/swap', xstocks:'/xstocks', agent:'/agent',
   home: '/',
   swipe: '/swipe',
   explore: '/explore',
@@ -153,6 +155,7 @@ export default function App() {
   const [discoverCelebrations, setDiscoverCelebrations] = useState(0)
   const [profileOpen,  setProfileOpen]  = useState(false)
   const [paySheetBill, setPaySheetBill] = useState<Bill | null>(null)
+  const [bridgeBill, setBridgeBill] = useState<Bill | null>(null)
   const [verifiedMatch, setVerifiedMatch] = useState<{ bill: Bill; txHash?: string } | null>(null)
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [copied,       setCopied]       = useState(false)
@@ -412,6 +415,11 @@ export default function App() {
           />
         </ErrorBoundary>
       )}
+      {['defi','bridge','swap','xstocks','agent'].includes(tab) && (
+        <ErrorBoundary fallbackTitle="DeFi unavailable">
+          <FinanceHub tab={tab} navigate={setTab} activity={activity} bills={chainBills} refresh={()=>{void refetch()}}/>
+        </ErrorBoundary>
+      )}
       {tab === 'swipe' && (
         <ErrorBoundary fallbackTitle="Philanthropic Deck Error">
           <SwipeTab
@@ -421,6 +429,7 @@ export default function App() {
             loadFailed={loadFailed}
             refetch={() => { void refetch() }}
             initialFilter={swipeCategory}
+            onCrossChainPay={setBridgeBill}
             focusBillId={focusBillId}
             onPaySuccess={(paidBill) => {
               triggerConfetti()
@@ -524,6 +533,7 @@ export default function App() {
           isConnected={isConnected}
           isWrongChain={wrongChain}
           onSwitchChain={(id) => switchChain({ chainId: id })}
+          onOpenProfile={() => setProfileOpen(true)}
           accountMenu={accountControl}
           discoverCelebrations={discoverCelebrations}
           discoverCelebrationPaused={verifiedMatch !== null}
@@ -654,13 +664,14 @@ export default function App() {
           )}
 
           {tab === 'home' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="home-account-tools" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <DocsDropdown />
               <CinematicThemeSwitcher
                 compact
                 isDark={appearance.resolvedTheme === 'dark'}
                 onToggle={() => appearance.choose(appearance.resolvedTheme === 'dark' ? 'light' : 'dark')}
               />
+              {accountControl}
             </div>
           )}
 
@@ -707,9 +718,9 @@ export default function App() {
           </div>
         )}
 
-        {tab !== 'home' && wrongChain && (
+        {tab !== 'home' && tab !== 'bridge' && wrongChain && (
           <div style={{ background: 'rgba(255,107,139,.1)', border: '1px solid rgba(255,107,139,.35)', borderRadius: 14, padding: '12px 14px', marginBottom: 16, font: '500 12px var(--sans)', color: 'var(--rose)', lineHeight: 1.5 }}>
-            <b>Wrong network.</b> Switch your wallet to Ink Mainnet to use GoodBurn. No transaction will be sent on this network.
+            <b>Bill payments settle on Ink.</b> Switch back after bridging your funds.
             <button type="button" onClick={() => switchChain({ chainId: INK_MAINNET_CHAIN_ID })} style={{ marginLeft: 10, border: '1px solid currentColor', borderRadius: 8, padding: '5px 9px', color: 'inherit', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Switch network</button>
           </div>
         )}
@@ -726,8 +737,7 @@ export default function App() {
                 currentTab={tab}
                 onSelectTab={setTab}
                 billsOpenCount={billsOpen}
-                activeChainId={activeChainId}
-                onSwitchChain={(id) => switchChain({ chainId: id })}
+                profileOpen={profileOpen}
                 onOpenProfile={() => setProfileOpen(true)}
               />
             </div>
@@ -755,9 +765,10 @@ export default function App() {
         myBills={profile.myBills}
         totalReliefUSD={profile.totalReliefUSD}
         onPayBill={(b) => setPaySheetBill(b)}
-        appearance={appearance}
       />
 
+      {bridgeBill && <PaySheet bill={bridgeBill} initialFunding="bridge" onClose={()=>setBridgeBill(null)}
+        onSuccess={()=>{setBridgeBill(null);triggerConfetti();void refetch()}}/>}
       <PaySheet
         bill={paySheetBill}
         onClose={() => setPaySheetBill(null)}
@@ -789,8 +800,7 @@ export default function App() {
           currentTab={tab}
           onSelectTab={setTab}
           billsOpenCount={billsOpen}
-          activeChainId={activeChainId}
-          onSwitchChain={(id) => switchChain({ chainId: id })}
+          profileOpen={profileOpen}
           onOpenProfile={() => setProfileOpen(true)}
         />
         </div>

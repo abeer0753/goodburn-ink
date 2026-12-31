@@ -89,7 +89,7 @@ body {
     background: transparent;
     border-bottom: none !important;
   }
-  .requester-home-header > div > div { display: none; }
+  .requester-home-header > div:first-child > div { display: none; }
   .requester-home-network {
     display: inline-flex;
     padding: 4px 9px;
@@ -100,6 +100,16 @@ body {
   }
 }
 
+@media (max-width: 560px) {
+  .requester-home-network { display: none; }
+  .home-account-tools { gap: 4px !important; }
+  .home-account-tools [data-account-menu] > button > span:nth-child(2) {
+    max-width: 21vw;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
 .mobile-dock-item[aria-current='page'],
 .mobile-dock-item[aria-expanded='true'] {
   color: var(--primary);

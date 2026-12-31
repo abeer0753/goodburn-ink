@@ -1,5 +1,4 @@
 import { useEffectiveAccount } from '../hooks/useDevAccount'
-import { ConnectWalletButton } from './ConnectWalletButton'
 import { formatUnits } from 'viem'
 import type { Bill } from '../types'
 import { USDC_DECIMALS, addressUrl, txUrl, formatAddress } from '../contract'
@@ -24,8 +23,7 @@ export function MyBillsTab({ bills, loading }: { bills: Bill[]; loading: boolean
     <>
       <TrackedExternalBills />
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '35px 20px', gap: 16, textAlign: 'center' }}>
-        <p style={{ font: '600 20px var(--serif)' }}>Connect to view wallet bills</p>
-        <ConnectWalletButton />
+        <p style={{ font: '600 20px var(--serif)' }}>Connect your wallet at the top right to view your bills.</p>
       </div>
     </>
   )

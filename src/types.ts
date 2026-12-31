@@ -34,7 +34,7 @@ export interface Bill {
   txHash?: string
 }
 
-export type Tab = 'home' | 'explore' | 'donations' | 'upload' | 'swipe' | 'mybills' | 'leaderboard' | 'admin'
+export type Tab = 'home' | 'explore' | 'donations' | 'upload' | 'swipe' | 'mybills' | 'leaderboard' | 'admin' | 'defi' | 'bridge' | 'swap' | 'xstocks' | 'agent'
 
 export interface LeaderEntry {
   address: string

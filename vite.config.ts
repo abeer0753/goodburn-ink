@@ -21,6 +21,7 @@ export default defineConfig({
       'wagmi',
       'wagmi/chains',
       'wagmi/connectors',
+      '@lifi/sdk',
       'viem',
       'viem/chains',
       'connectkit',

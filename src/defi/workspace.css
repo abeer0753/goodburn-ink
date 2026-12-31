@@ -1,0 +1,586 @@
+.finance {
+  --ink: #18181b;
+  --mute: #65656e;
+  --card: #fff;
+  --tint: #f5f5f7;
+  --line: #17172216;
+  --accent-ink: #7143d5;
+  --gain: #087955;
+  --loss: #c43846;
+  max-width: 1060px;
+  padding: 12px clamp(6px, 2vw, 24px) 72px;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+:root[data-theme='dark'] .finance {
+  --ink: #f5f5f7;
+  --mute: #a4a4ae;
+  --card: #161618;
+  --tint: #202023;
+  --line: #ffffff17;
+  --accent-ink: #ad8aff;
+  --gain: #45d6a0;
+  --loss: #ff7a84;
+  color-scheme: dark;
+}
+:root[data-theme='dark'] body:has(.finance) {
+  --bg: #0c0c0e;
+}
+.finance header {
+  padding: 8px 0;
+  border: 0;
+}
+.finance h1,
+.finance h2 {
+  font: 650 21px/1.3 var(--sans);
+  letter-spacing: -0.035em;
+  margin: 0;
+}
+.finance h1 {
+  font-size: 30px;
+}
+.finance h2 {
+  font-size: 19px;
+}
+.finance .df-network,
+.df-caption,
+.df-name,
+.df-link,
+.df-tabs,
+.df-shortcuts,
+.df-route,
+.df-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.df-network,
+.df-caption {
+  font-size: 13px;
+  color: var(--mute);
+}
+.df-network i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+}
+.finance nav {
+  display: flex;
+  justify-content: flex-start;
+  background: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  gap: clamp(12px, 3cqw, 34px);
+  padding: 0;
+  margin: 5px 0 24px;
+}
+.finance nav button,
+.finance nav button[aria-pressed='true'] {
+  border-radius: 0;
+  background: none;
+  color: var(--mute);
+  padding: 14px 1px;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.finance nav button[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--accent-ink);
+}
+.finance button {
+  font-weight: 600;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    transform 0.2s;
+}
+.finance button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.finance button:focus-visible,
+.finance input:focus-visible,
+.finance select:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.finance nav button:hover,
+.finance .df-link,
+.finance .df-icon[aria-pressed='true'] {
+  color: var(--accent-ink);
+}
+.finance .fin-card {
+  box-shadow: none;
+  border-radius: 20px;
+  padding: clamp(18px, 3cqw, 28px);
+  animation: df-rise 0.26s ease-out;
+  min-width: 0;
+}
+.finance .fin-card > .fin-row:first-child {
+  margin: 0 0 16px;
+}
+.df-overview,
+.df-market {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.df-overview > div {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.df-market {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+}
+.finance .df-balance h2,
+.finance .df-value,
+.df-agent section + section h2 {
+  font-size: clamp(26px, 4.1cqw, 42px);
+  line-height: 1.2;
+  letter-spacing: -0.052em;
+  margin: 12px 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  animation: df-rise 0.28s;
+}
+.df-shortcuts {
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.df-shortcuts button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 0;
+  border-radius: 10px;
+}
+.finance .df-asset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1;
+  width: 100%;
+  text-align: right;
+  padding: 15px 0;
+  min-width: 0;
+}
+.df-name {
+  text-align: left;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.df-name small,
+.df-asset small {
+  display: block;
+  font-weight: 500;
+  margin-top: 2px;
+}
+.df-name img,
+.df-monogram {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: contain;
+}
+.df-monogram {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+}
+.df-asset + .df-asset,
+.df-stock + .df-stock {
+  border-top: 1px solid var(--line);
+}
+.df-stock {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.df-stock[data-selected='true'] .df-name,
+.df-asset:hover .df-name {
+  color: var(--accent-ink);
+}
+.df-scroll {
+  max-height: 610px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  margin: 0 -6px 12px;
+  padding-right: 8px;
+}
+.finance .df-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  border-radius: 50%;
+}
+.df-search {
+  width: 54%;
+  padding: 0 12px;
+  border-radius: 24px;
+  background: var(--tint);
+  color: var(--mute);
+}
+.finance label.df-search input[type='search'] {
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 10px 0;
+}
+.df-tabs {
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.finance .df-tabs button {
+  padding: 9px 12px;
+  color: var(--mute);
+  font-size: 13px;
+  border-radius: 10px;
+}
+.finance .df-tabs button[aria-pressed='true'],
+.finance .df-tabs button:hover,
+.finance .df-icon:hover,
+.df-shortcuts button:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.df-chart {
+  margin: 14px 0;
+}
+.df-chart .df-tabs button {
+  padding: 7px 10px;
+}
+.df-plot {
+  display: flex;
+  gap: 8px;
+}
+.df-plot svg {
+  flex: 1;
+  width: 0;
+  height: 156px;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.df-plot small {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.df-detail {
+  scroll-margin-top: 82px;
+}
+.df-detail .fin-trade {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.finance .fin-action {
+  background: var(--ink);
+  color: var(--card);
+  border-radius: 14px;
+  min-height: 50px;
+}
+.finance .fin-action:hover:not(:disabled) {
+  opacity: 0.88;
+}
+.finance .fin-action + .fin-action {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  margin-top: 8px;
+}
+.finance .fin-action:disabled {
+  opacity: 0.45;
+}
+.finance .df-exchange {
+  max-width: 480px;
+  margin: clamp(28px, 7cqw, 72px) auto;
+}
+.finance .df-exchange h2 {
+  font-size: 23px;
+  margin-bottom: 22px;
+}
+.finance .fin-side {
+  padding: 18px;
+  border-color: transparent;
+  margin: 6px 0;
+}
+.finance .fin-side:focus-within {
+  border-color: var(--accent-ink);
+}
+.finance .fin-side .fin-row {
+  margin: 8px 0;
+}
+.finance .fin-side .fin-row input,
+.finance .fin-side output {
+  font-size: clamp(24px, 4cqw, 34px);
+  font-weight: 500;
+  outline: none;
+}
+.finance .fin-side output {
+  max-height: 96px;
+  overflow: auto;
+}
+.finance .fin-side strong {
+  padding: 8px 11px;
+  background: var(--card);
+  border-radius: 24px;
+  font-size: 15px;
+}
+.finance .fin-flip {
+  border: 4px solid var(--card);
+  height: 42px;
+  width: 42px;
+  background: var(--ink);
+  color: var(--card);
+  margin: -24px auto;
+}
+.finance .fin-flip:hover {
+  transform: rotate(180deg);
+}
+.finance .fin-trade > p:last-child {
+  text-align: center;
+  margin-bottom: 0;
+  font-size: 12px;
+}
+.df-route {
+  justify-content: space-between;
+  margin: 16px 2px;
+  font-weight: 600;
+}
+.df-route svg {
+  width: 45%;
+  stroke: var(--accent-ink);
+  stroke-width: 1.5;
+  fill: none;
+}
+.df-route path + path {
+  opacity: 0.45;
+}
+.df-route[data-busy='true'] path {
+  stroke-dasharray: 14 5;
+  animation: df-stream 1.5s linear infinite;
+}
+.df-orb {
+  width: 70px;
+  color: var(--accent-ink);
+  margin: 0 auto 14px;
+  animation: df-breathe 7s ease-in-out infinite;
+}
+.df-agent section:first-child > h2,
+.df-agent section:first-child > p {
+  text-align: center;
+}
+.df-agent .fin-row {
+  margin: 12px 0;
+}
+.df-agent label {
+  font-size: 13px;
+}
+.df-agent .fin-secondary {
+  border-radius: 12px;
+}
+@keyframes df-rise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes df-stream {
+  to {
+    stroke-dashoffset: -76;
+  }
+}
+@keyframes df-breathe {
+  50% {
+    transform: scale(0.92) rotate(40deg);
+  }
+}
+@container (max-width:740px) {
+  .df-overview,
+  .df-market,
+  .df-agent {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .df-overview > div {
+    gap: 14px;
+  }
+  .df-scroll {
+    max-height: 285px;
+  }
+  .finance nav {
+    justify-content: space-between;
+    gap: 0;
+    margin-bottom: 16px;
+  }
+  .finance nav button,
+  .finance nav button[aria-pressed='true'] {
+    font-size: 12px;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 16%;
+  }
+  .finance .df-exchange {
+    margin: 14px auto;
+  }
+}
+@container (max-width:420px) {
+  .finance .df-tabs button,
+  .df-shortcuts button {
+    font-size: 12px;
+    padding: 10px 7px;
+  }
+  .finance .fin-card {
+    padding: 15px;
+  }
+  .finance .fin-side {
+    padding: 12px;
+  }
+  .df-name {
+    gap: 7px;
+    font-size: 14px;
+  }
+  .finance small {
+    font-size: 12px;
+  }
+  .finance .df-asset {
+    font-size: 13px;
+  }
+  .finance .fin-side strong {
+    padding: 6px;
+    font-size: 13px;
+  }
+  .finance h1 {
+    font-size: 26px;
+  }
+  .finance .fin-side .fin-row input {
+    font-size: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .finance * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.df-shell:has(aside) .finance nav {
+  display: none;
+}
+.df-shell:has(aside) .finance header {
+  margin-bottom: 18px;
+}
+.df-shell:has(aside) .finance .df-network {
+  display: none;
+}
+.df-shell:has(aside) .finance h1 {
+  font-size: 26px;
+}
+.df-shell aside {
+  background: var(--bg) !important;
+}
+.df-subnav {
+  display: grid;
+  gap: 3px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 16px;
+}
+.df-subnav span {
+  padding: 0 12px 8px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.df-subnav button {
+  font: 600 14px var(--sans);
+  text-align: left;
+  padding: 12px 16px;
+  border-radius: 10px;
+  color: var(--ink2);
+  cursor: pointer;
+}
+.df-subnav button:hover,
+.df-subnav button[aria-current='page'] {
+  background: var(--card2);
+  color: var(--ink);
+}
+.df-subnav button[aria-current='page'] {
+  box-shadow: inset 3px 0 #9366ff;
+}
+.df-pay {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.df-pay summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+body:has(.finance) header button {
+  box-shadow: none !important;
+}
+body:has(.finance) header button:has(> svg) {
+  box-shadow: none !important;
+}
+:root[data-theme='dark'] .finance {
+  --line: #2c2c30;
+}
+.finance .df-plot small {
+  display: flex;
+  justify-content: space-between;
+}
+.finance .fin-side .fin-row input {
+  font-size: clamp(24px, 4cqw, 34px) !important;
+}
+.finance .fin-side strong svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+.finance .df-picker {
+  margin: auto;
+  width: min(90vw, 380px);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  padding: 22px;
+  border-radius: 20px;
+}
+.finance .df-picker::backdrop {
+  background: #0008;
+}
+.finance .df-picker h2 {
+  margin: 0;
+}
+.finance .df-picker .fin-search {
+  width: 100%;
+}
+.finance .df-asset:hover {
+  color: var(--accent-ink);
+}
+.finance .fin-side .fin-row:first-child,
+.finance .fin-side small {
+  font-size: 13px;
+}
+.finance .df-asset > span {
+  overflow-wrap: anywhere;
+}
+.finance .df-stock .df-name {
+  min-width: 0;
+}
+.finance .df-stock .df-name > span {
+  overflow-wrap: anywhere;
+}
+.finance .df-market .df-tabs button {
+  min-height: 40px;
+}

@@ -1,0 +1,499 @@
+import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useAccount, useBalance, useReadContracts } from 'wagmi'
+import { erc20Abi, formatUnits } from 'viem'
+import {
+  ArrowDownUp,
+  ArrowRight,
+  ArrowUpRight,
+  Eye,
+  EyeOff,
+  Search,
+  Star,
+  Wallet,
+  ArrowLeftRight,
+  ChartNoAxesCombined,
+  Sparkles,
+  LayoutGrid,
+} from 'lucide-react'
+import type { ActivityItem, Bill, Tab } from '../types'
+import { txUrl, GOODBURN_ADDRESS } from '../contract'
+import { PaySheet } from '../components/PaySheet'
+import { plan } from './plan'
+import { maxUint256 } from 'viem'
+import { stocks, usdc, eth } from './assets'
+import { Exchange } from './Exchange'
+import { Agent } from './Agent'
+import { Chart, dollars, type Point } from './Chart'
+import { Token } from './Token'
+import './finance.css'
+import './workspace.css'
+
+const sections = [
+  ['defi', 'Overview', LayoutGrid],
+  ['swap', 'Swap', ArrowDownUp],
+  ['bridge', 'Bridge', ArrowLeftRight],
+  ['xstocks', 'xStocks', ChartNoAxesCombined],
+  ['agent', 'Agent', Sparkles],
+] as const
+const tokens = [usdc, ...stocks]
+const history = new Map<string, Point[]>()
+function usePortfolio() {
+  const { address } = useAccount()
+  const gas = useBalance({ address, chainId: 57073, query: { enabled: !!address, refetchInterval: 30000 } })
+  const balances = useReadContracts({
+    contracts: tokens.map((s) => ({
+      chainId: 57073,
+      address: s.address,
+      abi: erc20Abi,
+      functionName: 'balanceOf' as const,
+      args: [address!] as const,
+    })),
+    query: { enabled: !!address, refetchInterval: 30000 },
+  })
+  const prices = useQuery({
+    queryKey: ['ink-usd'],
+    staleTime: 60000,
+    refetchInterval: 90000,
+    retry: 1,
+    queryFn: async ({ signal }) => {
+      const r = await fetch('https://li.quest/v1/tokens?chains=57073', { signal })
+      if (!r.ok) throw Error()
+      const list: { address: string; priceUSD?: string }[] = (await r.json()).tokens['57073']
+      return Object.fromEntries(list.map((t) => [t.address.toLowerCase(), Number(t.priceUSD)]))
+    },
+  })
+  const assets = [...tokens, eth].map((s, i) => {
+    const raw = s === eth ? gas.data?.value : (balances.data?.[i]?.result as bigint | undefined)
+    const units = address && raw !== undefined ? Number(formatUnits(raw, s.decimals)) : undefined
+    const usd = prices.data?.[s.address.toLowerCase()]
+    const price = usd && usd > 0 && !prices.isError ? usd : undefined
+    return {
+      ...s,
+      units,
+      price,
+      value: units === 0 ? 0 : price && units !== undefined ? price * units : undefined,
+    }
+  })
+  const total = assets.every((s) => s.value !== undefined)
+    ? assets.reduce((sum, s) => sum + s.value!, 0)
+    : undefined
+  const [samples, setSamples] = useState<Point[]>([])
+  useEffect(() => {
+    if (!address || total === undefined) return
+    const last = history.get(address) ?? []
+    const now = Math.floor(Date.now() / 1000)
+    if (!last.length || now - last[last.length - 1][0] >= 25) {
+      last.push([now, total, total, total, total])
+      if (last.length > 3000) last.shift()
+      history.set(address, last)
+    }
+    setSamples([...last])
+  }, [address, total, balances.dataUpdatedAt])
+  return { assets, total, samples, loading: balances.isLoading || gas.isLoading || prices.isLoading, prices }
+}
+type Row = ReturnType<typeof usePortfolio>['assets'][number]
+const qty = (n?: number) =>
+  n === undefined ? '—' : n.toLocaleString('en-US', { maximumSignificantDigits: 7 })
+function AssetName({ row }: { row: Row }) {
+  return (
+    <span className="df-name">
+      <Token symbol={row.symbol} />
+      <span>
+        {row.symbol}
+        <small>{row.name}</small>
+      </span>
+    </span>
+  )
+}
+function Market({
+  children,
+  rows,
+  choose,
+  stock,
+  busy,
+  loading,
+  setBusy,
+}: {
+  children: React.ReactNode
+  setBusy: (v: boolean) => void
+  rows: Row[]
+  choose: (s: string) => void
+  stock: string
+  busy: boolean
+  loading: boolean
+}) {
+  const { address } = useAccount()
+  const [filter, setFilter] = useState('Explore')
+  const [search, setSearch] = useState('')
+  const [saved, save] = useState<string[]>(() => {
+    try {
+      const data = JSON.parse(localStorage.getItem('gb.ink.watch') || '[]')
+      return Array.isArray(data) ? data : []
+    } catch {
+      return []
+    }
+  })
+  const active = rows.find((s) => s.symbol === stock)!
+  const shown = rows.filter(
+    (s) =>
+      (filter === 'Explore' || (filter === 'Watchlist' ? saved.includes(s.symbol) : !!s.units)) &&
+      (s.name + ' ' + s.symbol).toLowerCase().includes(search.trim().toLowerCase()),
+  )
+  return (
+    <div className="df-market">
+      <section className="fin-card">
+        <div className="fin-row">
+          <h2>xStocks</h2>
+          <label className="df-search">
+            <Search size={16} />
+            <input
+              aria-label="Search xStocks"
+              placeholder="Search assets"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="df-tabs">
+          {['Explore', 'Watchlist', 'Holdings'].map((f) => (
+            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              {f}
+            </button>
+          ))}
+        </div>
+        <div className="fin-row">
+          <small>Asset</small>
+          <small>{filter === 'Holdings' ? 'Units' : 'Indicative USD'}</small>
+        </div>
+        <div className="df-scroll">
+          {shown.map((s) => (
+            <div className="df-stock" key={s.symbol} data-selected={s === active}>
+              <button
+                className="df-icon"
+                aria-label={'Watch ' + s.symbol}
+                aria-pressed={saved.includes(s.symbol)}
+                onClick={() => {
+                  const next = saved.includes(s.symbol)
+                    ? saved.filter((x) => x !== s.symbol)
+                    : [...saved, s.symbol]
+                  save(next)
+                  try {
+                    localStorage.setItem('gb.ink.watch', JSON.stringify(next))
+                  } catch {}
+                }}
+              >
+                <Star size={16} fill={saved.includes(s.symbol) ? 'currentColor' : 'none'} />
+              </button>
+              <button
+                disabled={busy}
+                className="df-asset"
+                aria-pressed={s === active}
+                onClick={() => choose(s.symbol)}
+              >
+                <AssetName row={s} />
+                <span>
+                  {filter === 'Holdings' ? qty(s.units) : s.price ? dollars(s.price) : loading ? '…' : '—'}
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+        {!shown.length &&
+          (filter === 'Holdings' && !address ? (
+            <p>Connect your wallet at the top right to see your holdings.</p>
+          ) : (
+            <p>
+              {search
+                ? 'No matching assets.'
+                : filter === 'Watchlist'
+                  ? 'Select a star in Explore to save an asset.'
+                  : loading
+                    ? 'Reading balances…'
+                    : rows.some((s) => s.units === undefined)
+                      ? 'Some balances are unavailable.'
+                      : 'No xStocks held on Ink.'}
+            </p>
+          ))}
+        <small>LI.FI prices · Trade quotes may differ.</small>
+      </section>
+      <section className="fin-card df-detail">
+        <div className="fin-row">
+          <AssetName row={active} />
+          {address && <small>{qty(active.units)} units</small>}
+        </div>
+        <Chart symbol={stock} key={stock} />
+        <Exchange key={'trade' + stock} stock={stock} mode="xstocks" onBusy={setBusy} />
+        {children}
+      </section>
+    </div>
+  )
+}
+
+let pendingStock = ''
+export function Hub({
+  tab,
+  navigate,
+  bills,
+  refresh,
+  activity,
+}: {
+  tab: Tab
+  navigate: (t: Tab) => void
+  bills: Bill[]
+  refresh: () => void
+  activity: ActivityItem[]
+}) {
+  const { address } = useAccount()
+  const [stock, setStock] = useState(
+    () => stocks.find((s) => s.symbol === pendingStock)?.symbol ?? stocks[0].symbol,
+  )
+  const [busy, setBusy] = useState(false)
+  const [bill, setBill] = useState<Bill | null>(null)
+  const eligible =
+    tab === 'xstocks' ? plan(bills, address || '', GOODBURN_ADDRESS, maxUint256, maxUint256, 'All', true) : []
+  return (
+    <>
+      <div className="finance">
+        <header>
+          <h1>DeFi</h1>
+          <span className="df-network">
+            <i />
+            Ink Mainnet
+          </span>
+        </header>
+        <nav aria-label="DeFi tools">
+          {sections.map(([id, label, Icon]) => (
+            <button key={id} disabled={busy} aria-pressed={tab === id} onClick={() => navigate(id)}>
+              <Icon size={17} />
+              {label}
+            </button>
+          ))}
+        </nav>
+        {tab === 'agent' ? (
+          <Agent key={address} bills={bills} refresh={refresh} activity={activity} />
+        ) : tab === 'swap' || tab === 'bridge' ? (
+          <section className="fin-card df-exchange">
+            <h2>{tab === 'swap' ? 'Swap' : 'Bridge'}</h2>
+            <Exchange mode={tab} onBusy={setBusy} />
+          </section>
+        ) : (
+          <Portfolio
+            key={address}
+            funding={
+              <details className="df-pay">
+                <summary>Sell &amp; pay a bill</summary>
+                <p>
+                  {!address
+                    ? 'Connect to see eligible bills.'
+                    : eligible.length
+                      ? 'Choose a verified bill. Sell for USDC, then confirm the payment separately.'
+                      : 'No eligible direct bills right now.'}
+                </p>
+                {eligible.map((b) => (
+                  <button className="df-asset" key={String(b.id)} disabled={busy} onClick={() => setBill(b)}>
+                    <span>{b.title}</span>
+                    <span>{formatUnits(b.amount - b.funded, 6)} USDC</span>
+                  </button>
+                ))}
+              </details>
+            }
+            market={tab === 'xstocks'}
+            activity={activity}
+            stock={stock}
+            busy={busy}
+            setBusy={setBusy}
+            navigate={navigate}
+            choose={(symbol) => {
+              pendingStock = symbol
+              setStock(symbol)
+              const detail = [...document.querySelectorAll<HTMLElement>('.df-detail')].find(
+                (el) => el.offsetWidth,
+              )
+              if (detail && detail.parentElement!.offsetWidth < 740)
+                detail.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }}
+          />
+        )}
+      </div>
+      {bill && (
+        <PaySheet
+          bill={bill}
+          initialFunding="xstocks"
+          initialStock={stock}
+          onClose={() => setBill(null)}
+          onSuccess={() => {
+            setBill(null)
+            refresh()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function Portfolio({
+  funding,
+  market,
+  activity,
+  stock,
+  busy,
+  setBusy,
+  navigate,
+  choose,
+}: {
+  market: boolean
+  funding: React.ReactNode
+  activity: ActivityItem[]
+  stock: string
+  busy: boolean
+  setBusy: (v: boolean) => void
+  navigate: (t: Tab) => void
+  choose: (s: string) => void
+}) {
+  const { address } = useAccount()
+  const { assets, total, samples, loading, prices } = usePortfolio()
+  const [hidden, hide] = useState(false)
+  const payments = activity.filter((a) => a.payer.toLowerCase() === address?.toLowerCase()).slice(0, 4)
+  const equities = assets.slice(1, -1)
+  const [cash, ether] = [assets[0], assets[assets.length - 1]]
+  return (
+    <>
+      {prices.isError && (
+        <div className="fin-row" role="status">
+          Prices unavailable <button onClick={() => prices.refetch()}>Retry</button>
+        </div>
+      )}
+      {market ? (
+        <Market rows={equities} stock={stock} busy={busy} loading={loading} choose={choose} setBusy={setBusy}>
+          {funding}
+        </Market>
+      ) : (
+        <div className="df-overview">
+          <div>
+            <section className="fin-card df-balance">
+              <div className="df-caption">
+                Portfolio balance{' '}
+                {address && (
+                  <button
+                    className="df-icon"
+                    aria-label={hidden ? 'Show balance' : 'Hide balance'}
+                    onClick={() => hide(!hidden)}
+                  >
+                    {hidden ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                )}
+              </div>
+              {address ? (
+                <>
+                  <div className="df-value" key={String(total)}>
+                    {hidden ? '••••••' : total === undefined ? '—' : dollars(total)}
+                  </div>
+                  <small>
+                    {total === undefined
+                      ? loading
+                        ? 'Reading balances…'
+                        : 'Some balances or prices are unavailable.'
+                      : 'ETH, USDC and supported xStocks on Ink'}
+                  </small>
+                  {!hidden && total !== undefined && <Chart samples={samples} />}
+                </>
+              ) : (
+                <>
+                  <h2>Your Ink portfolio</h2>
+                  <p>Connect your wallet at the top right to see your assets and GoodBurn payments.</p>
+                </>
+              )}
+              <div className="df-shortcuts">
+                {sections.slice(1, 4).map(([id, name, Icon]) => (
+                  <button key={id} onClick={() => navigate(id)}>
+                    <Icon size={17} />
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section className="fin-card">
+              <h2>Assets</h2>
+              {[cash, ether, ...equities.filter((s) => s.units)].map((s) => (
+                <button
+                  key={s.symbol}
+                  className="df-asset"
+                  onClick={() => {
+                    pendingStock = s.symbol
+                    navigate(s === cash || s === ether ? 'swap' : 'xstocks')
+                  }}
+                >
+                  <AssetName row={s} />
+                  <span>
+                    {address
+                      ? hidden
+                        ? '••••'
+                        : s.value === undefined
+                          ? '—'
+                          : dollars(s.value)
+                      : s.price
+                        ? dollars(s.price)
+                        : '—'}
+                    <small>
+                      {address ? (hidden ? '••••' : qty(s.units) + ' ' + s.symbol) : 'Market price'}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </section>
+          </div>
+          <div>
+            <section className="fin-card">
+              <div className="fin-row">
+                <h2>xStocks</h2>
+                <button className="df-link" onClick={() => navigate('xstocks')}>
+                  Explore <ArrowUpRight size={15} />
+                </button>
+              </div>
+              {equities.slice(0, 3).map((s) => (
+                <button
+                  key={s.symbol}
+                  className="df-asset"
+                  onClick={() => {
+                    pendingStock = s.symbol
+                    navigate('xstocks')
+                  }}
+                >
+                  <AssetName row={s} />
+                  {s.price ? dollars(s.price) : loading ? '…' : '—'}
+                </button>
+              ))}
+              <small>Indicative prices from LI.FI</small>
+            </section>
+            <section className="fin-card">
+              <div className="fin-row">
+                <h2>Recent payments</h2>
+                <Wallet size={18} />
+              </div>
+              {!payments.length && (
+                <p>{address ? 'No recent GoodBurn payments.' : 'Your bill payments will appear here.'}</p>
+              )}
+              {payments.map((a, i) => (
+                <div className="fin-row" key={i}>
+                  {a.txHash ? (
+                    <a href={txUrl(a.txHash)} target="_blank" rel="noreferrer">
+                      Bill #{String(a.billId)} ↗
+                    </a>
+                  ) : (
+                    'Bill #' + a.billId
+                  )}
+                  <b>{hidden ? '••••' : formatUnits(a.amount, 6)} USDC</b>
+                </div>
+              ))}
+              <button className="df-link" onClick={() => navigate('swipe')}>
+                Discover bills <ArrowRight size={16} />
+              </button>
+            </section>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

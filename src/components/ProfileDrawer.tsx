@@ -1,6 +1,6 @@
 import { profileUpdateMessage } from '../profile-signature'
-import { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useState, useEffect, useRef } from 'react'
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { useAccount, useSignMessage } from 'wagmi'
 import {
   X,
@@ -20,8 +20,6 @@ import {
 import { formatUnits } from 'viem'
 import { USDC_DECIMALS, formatAddress, txUrl } from '../contract'
 import type { Bill, ActivityItem, PatronTier, ProfileMetadata } from '../types'
-import type { useAppearance } from './AppearanceSelect'
-import CinematicThemeSwitcher from './ui/cinematic-theme-switcher'
 import './profile-surfaces.css'
 
 interface ProfileDrawerProps {
@@ -42,7 +40,6 @@ interface ProfileDrawerProps {
   myBills:            Bill[]
   totalReliefUSD:     number
   onPayBill:          (bill: Bill) => void
-  appearance?:        ReturnType<typeof useAppearance>
 }
 
 export function ProfileDrawer({
@@ -62,7 +59,6 @@ export function ProfileDrawer({
   myBills,
   totalReliefUSD,
   onPayBill,
-  appearance,
 }: ProfileDrawerProps) {
   const { isConnected } = useAccount()
   const { signMessageAsync } = useSignMessage()
@@ -70,7 +66,26 @@ export function ProfileDrawer({
   const [isEditing,   setIsEditing]   = useState(false)
   const [copied,      setCopied]      = useState(false)
 
-  // Edit form state
+  const dialog = useRef<HTMLDialogElement>(null)
+  const reduceMotion = useReducedMotion()
+  const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
+  const offscreen = mobile ? { y: '100%', x: 0 } : { x: '100%', y: 0 }
+  useEffect(() => {
+    if (!isOpen) return
+    setActiveTab('patron')
+    setIsEditing(false)
+    setCopied(false)
+    const panel = dialog.current
+    panel?.showModal()
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      panel?.close()
+      document.body.style.overflow = overflow
+    }
+  }, [isOpen, address])
+
+  const [editAvatar, setEditAvatar] = useState(metadata.avatarUrl || '')
   const [editName,    setEditName]    = useState(metadata.moniker)
   const [editBio,     setEditBio]     = useState(metadata.bio)
   const [editSocial,  setEditSocial]  = useState(metadata.socialHandle)
@@ -79,6 +94,7 @@ export function ProfileDrawer({
     e.preventDefault()
     const patch = {
       ...metadata,
+      avatarUrl: editAvatar.trim(),
       moniker: editName.trim(),
       bio: editBio.trim(),
       socialHandle: editSocial.trim(),
@@ -111,7 +127,7 @@ export function ProfileDrawer({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', justifyContent: 'flex-end' }}>
+        <dialog ref={dialog} className="profile-overlay" aria-label="Executive Profile" onCancel={e => {e.preventDefault();onClose()}}>
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -127,10 +143,10 @@ export function ProfileDrawer({
           {/* Drawer Body */}
           <motion.aside
             className="profile-drawer"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 32, stiffness: 350 }}
+            initial={reduceMotion ? false : offscreen}
+            animate={{ x: 0, y: 0 }}
+            exit={offscreen}
+            transition={{ duration: reduceMotion ? 0 : 0.24, ease: 'easeOut' }}
             style={{
               position: 'relative',
               width: '100%',
@@ -159,7 +175,7 @@ export function ProfileDrawer({
                   background: 'var(--s1)', border: '1px solid var(--line)',
                   borderRadius: 6, fontSize: 10, padding: '2px 7px', color: 'var(--ink2)', fontFamily: 'var(--mono)',
                 }}>
-                  Ink Mainnet / 57073
+                  Ink Mainnet
                 </span>
               </div>
               <button
@@ -204,7 +220,9 @@ export function ProfileDrawer({
                       boxShadow: 'none',
                     }}>
                       <img
-                        src="/richman-avatar.jpg"
+                        src={metadata.avatarUrl?.startsWith('https://') ? metadata.avatarUrl : '/richman-avatar.jpg'}
+                        referrerPolicy="no-referrer"
+                        onError={e => {if (e.currentTarget.getAttribute('src') !== '/richman-avatar.jpg') e.currentTarget.src = '/richman-avatar.jpg'}}
                         alt="Patron avatar"
                         style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%', display: 'block' }}
                       />
@@ -229,8 +247,9 @@ export function ProfileDrawer({
                     </div>
                   </div>
 
-                  <button
+                  {address && <button
                     onClick={() => {
+                      setEditAvatar(metadata.avatarUrl || '')
                       setEditName(metadata.moniker)
                       setEditBio(metadata.bio)
                       setEditSocial(metadata.socialHandle)
@@ -247,7 +266,7 @@ export function ProfileDrawer({
                   >
                     <Edit3 size={13} />
                     <span>{isEditing ? 'Cancel' : 'Edit'}</span>
-                  </button>
+                  </button>}
                 </div>
 
                 {/* Wallet row */}
@@ -285,33 +304,6 @@ export function ProfileDrawer({
                 )}
               </div>
 
-              {appearance && (
-                <div
-                  style={{
-                    marginBottom: 16,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    background: 'var(--s1)',
-                    border: '1px solid var(--line)',
-                    borderRadius: 14,
-                    padding: '10px 14px',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>Appearance</div>
-                    <div style={{ fontSize: 12, color: 'var(--mute)' }}>
-                      {appearance.resolvedTheme === 'dark' ? 'Dark Charcoal' : 'Warm Light'}
-                    </div>
-                  </div>
-                  <CinematicThemeSwitcher
-                    compact
-                    isDark={appearance.resolvedTheme === 'dark'}
-                    onToggle={() => appearance.choose(appearance.resolvedTheme === 'dark' ? 'light' : 'dark')}
-                  />
-                </div>
-              )}
-
               {/* Inline Edit Form */}
               {isEditing && (
                 <form
@@ -323,6 +315,10 @@ export function ProfileDrawer({
                   }}
                 >
                   <h4 style={{ fontSize: 13, fontWeight: 700, color: 'var(--gold)' }}>Update Profile</h4>
+                  <label style={{fontSize:12, color:'var(--mute)'}}>Profile photo URL
+                    <input type="url" pattern="https://.+" maxLength={500} placeholder="https://…" value={editAvatar} onChange={e=>setEditAvatar(e.target.value)}
+                      style={{display:'block',marginTop:4,width:'100%',color:'var(--ink)',background:'var(--s1)',border:'1px solid var(--line)',borderRadius:8,padding:'8px 12px'}}/>
+                  </label>
                   <div>
                     <label style={{ display: 'block', fontSize: 11, color: 'var(--mute)', marginBottom: 4 }}>
                       Display Moniker / Alias
@@ -391,6 +387,7 @@ export function ProfileDrawer({
               }}>
                 <button
                   onClick={() => setActiveTab('patron')}
+                  aria-pressed={activeTab === 'patron'}
                   style={{
                     flex: 1, padding: '8px 0', borderRadius: 9, fontSize: 13,
                     fontWeight: activeTab === 'patron' ? 600 : 500, cursor: 'pointer', border: 0,
@@ -406,6 +403,7 @@ export function ProfileDrawer({
                 </button>
                 <button
                   onClick={() => setActiveTab('applicant')}
+                  aria-pressed={activeTab === 'applicant'}
                   style={{
                     flex: 1, padding: '8px 0', borderRadius: 9, fontSize: 13,
                     fontWeight: activeTab === 'applicant' ? 600 : 500, cursor: 'pointer', border: 0,
@@ -540,8 +538,8 @@ export function ProfileDrawer({
                                     onPayBill(bill)
                                   }}
                                   style={{
-                                    background: 'linear-gradient(140deg, #d4af37, #b88f32)',
-                                    color: '#0c0d10', border: 0, borderRadius: 8, padding: '6px 12px',
+                                    background: '#b43f2a', minHeight: 40,
+                                    color: '#fff', border: 0, borderRadius: 24, padding: '6px 14px',
                                     fontSize: 12, fontWeight: 700, cursor: 'pointer',
                                     display: 'flex', alignItems: 'center', gap: 4,
                                   }}
@@ -742,7 +740,7 @@ export function ProfileDrawer({
 
             </div>
           </motion.aside>
-        </div>
+        </dialog>
       )}
     </AnimatePresence>
   )

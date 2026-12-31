@@ -13,6 +13,7 @@ import {
   Receipt,
   ShieldCheck,
   Trophy,
+  User,
   Wallet,
 } from 'lucide-react'
 import { useUSDCBalance } from '../hooks/useUSDCBalance'
@@ -32,6 +33,7 @@ interface DesktopShellProps {
   isWrongChain: boolean
   onSwitchChain: (chainId: number) => void
   accountMenu: ReactNode
+  onOpenProfile: () => void
   discoverCelebrations: number
   discoverCelebrationPaused: boolean
   children: ReactNode
@@ -55,6 +57,7 @@ export function DesktopShell({
   isWrongChain,
   onSwitchChain,
   accountMenu,
+  onOpenProfile,
   discoverCelebrations,
   discoverCelebrationPaused,
   children,
@@ -64,11 +67,14 @@ export function DesktopShell({
 
   const isAdminHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase() === 'admin.goodburn.online'
 
+  const finance = ['defi','swap','bridge','xstocks','agent'].includes(currentTab)
   const donorNav: NavItem[] = [
     { id: 'swipe',       label: 'Discover',        icon: Layers },
     { id: 'explore',     label: 'Explore',         icon: Compass },
     { id: 'donations',   label: 'Donations',       icon: Receipt, badge: billsOpenCount > 0 ? billsOpenCount : undefined },
     { id: 'leaderboard', label: 'Benefactors',     icon: Trophy },
+    { id: 'defi', label: 'DeFi', icon: ArrowLeftRight },
+    ...(!finance ? [{ id: 'agent' as Tab, label: 'Billionaire Agent', icon: Bot }] : []),
     ...(isAdminHost ? [{ id: 'admin' as Tab, label: 'Admin Verify', icon: ShieldCheck }] : []),
   ]
 
@@ -79,7 +85,7 @@ export function DesktopShell({
 
   return (
     <div
-      className="hidden lg:grid min-h-dvh"
+      className={'hidden lg:grid min-h-dvh'+(finance?' df-shell':'')}
       style={{
         gridTemplateColumns: role === 'requester' ? 'minmax(0, 1fr)' : '234px minmax(0, 1fr)',
         background: 'var(--bg)',
@@ -92,6 +98,7 @@ export function DesktopShell({
           position: 'sticky',
           top: 0,
           height: '100dvh',
+          overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
           padding: '24px 16px 18px',
@@ -122,8 +129,17 @@ export function DesktopShell({
         {/* Primary Sidebar Nav */}
         <nav className="flex flex-col gap-1.5 flex-1">
           {donorNav.map(item => {
+            if (finance && item.id==='defi') return (
+              <div key="defi" className="df-subnav">
+                <span>DeFi</span>
+                {(['defi','swap','bridge','xstocks','agent'] as const).map((id,i)=>
+                  <button key={id} aria-current={id===currentTab?'page':undefined} onClick={()=>onSelectTab(id)}>
+                    {['Overview','Swap','Bridge','xStocks','Agent'][i]}
+                  </button>)}
+              </div>
+            )
             const Icon = item.icon
-            const active = currentTab === item.id
+            const active = currentTab === item.id || (item.id==='defi' && ['bridge','swap','xstocks'].includes(currentTab))
             return (
               <button
                 key={item.id}
@@ -296,6 +312,12 @@ export function DesktopShell({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {role === 'requester' && (
+              <button type="button" onClick={() => onSelectTab('defi')}
+                style={{display:'flex', alignItems:'center', gap:6, fontWeight:700, padding:'8px 12px'}}>
+                <ArrowLeftRight size={16}/> DeFi
+              </button>
+            )}
             <DocsDropdown />
             {role === 'donor' && (
               <button
@@ -321,6 +343,9 @@ export function DesktopShell({
                 <span>{address ? `${usdcDisplay} USDC` : 'Wallet'}</span>
               </button>
             )}
+            <button type="button" aria-label="Profile" aria-haspopup="dialog" onClick={onOpenProfile} className="profile-trigger">
+              <User size={17}/><span>Profile</span>
+            </button>
             {accountMenu}
           </div>
         </header>

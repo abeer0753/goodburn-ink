@@ -292,7 +292,8 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
             </div>
           )}
 
-          {!isLocalPreview && <button
+          {!isLocalPreview && !adminAddress && <p>Connect your admin wallet at the top right to sign in.</p>}
+          {!isLocalPreview && adminAddress && <button
             type="button"
             disabled={authBusy}
             onClick={() => void handleWalletLogin()}
@@ -310,9 +311,7 @@ export function AdminTab({ adminAddress, onSynced }: AdminTabProps) {
               cursor: 'pointer',
             }}
           >
-            {adminAddress
-              ? `Sign In with Wallet (${formatAddress(adminAddress)})`
-              : 'Connect Wallet to Sign In'}
+            Sign In with Wallet ({formatAddress(adminAddress)})
           </button>}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0', color: 'var(--text-secondary)', fontSize: 11, fontWeight: 700 }}>

@@ -249,6 +249,7 @@ function resolveCorsHeaders(request: Request, env: WorkerEnv, isAdminRoute: bool
   }
 }
 
+import { marketHistory } from '../server/market'
 function jsonResponse(
   data: unknown,
   status: number,
@@ -431,6 +432,10 @@ export default {
       const requestedChain = url.searchParams.get('chainId')
       if (requestedChain !== null && !['57073', '763373'].includes(requestedChain)) {
         return json({ error: 'Unsupported network' }, 400)
+      }
+      if (path === '/api/market' && request.method === 'GET') {
+        const result = await marketHistory(url.searchParams.get('symbol') || '', url.searchParams.get('period') || '')
+        return json(result.data, result.status)
       }
       // Health & Readiness
       if (path === '/api/health' && request.method === 'GET') {
@@ -1107,6 +1112,28 @@ export default {
 
       if (path.startsWith('/api/bookmarks/')) {
         return json({ error: 'Bookmark sync requires wallet authentication' }, 503)
+      }
+
+      if (path === '/api/agent/plan' && request.method === 'POST') {
+        const body = await readJsonBody<{prompt?:string}>(request)
+        if (!body.ok || typeof body.data?.prompt !== 'string' || !body.data.prompt.trim() || body.data.prompt.length > 180)
+          return json({error:'Use 1–180 characters'},400)
+        if (!env.AI) return json({error:'AI unavailable'},503)
+        const peer = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+        if (!(await env.ABUSE_LIMIT.limit({key:'agent-plan:'+peer})).success) return json({error:'Retry later'},429)
+        const categories = ['All','Rent','Medical','Groceries','Education','Utilities','Emergency','Startup','Other']
+        const result = await env.AI.run('@cf/meta/llama-3.1-8b-instruct',{
+          messages:[
+            {role:'system',content:'Classify donor preferences. Respond only with JSON {"category":"All","urgent":false}. category must be one of '+categories.join(', ')+'. Use All when unspecified. urgent means prioritize nearest deadline instead of smallest bill. Never supply payment details.'},
+            {role:'user',content:body.data.prompt},
+          ],max_tokens:60,
+        }) as {response?:string}
+        try {
+          const choice=JSON.parse(result.response?.match(/\{[^{}]+\}/)?.[0]??'')
+          if (categories.includes(choice.category)&&typeof choice.urgent==='boolean')
+            return json({category:choice.category,urgent:choice.urgent})
+        } catch { /* do not use invalid model output */ }
+        return json({error:'Could not classify preferences'},502)
       }
 
       // Pitch Review

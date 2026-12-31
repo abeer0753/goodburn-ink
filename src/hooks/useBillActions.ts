@@ -33,7 +33,7 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
   const approve = useWriteContract()
   const pay     = useWriteContract()
   const [isApprovalConfirming, setIsApprovalConfirming] = useState(false)
-  const { isLoading: isPaymentConfirming, data: payReceipt } = useWaitForTransactionReceipt({ hash: pay.data, pollingInterval: 500 })
+  const { isLoading: isPaymentConfirming, data: payReceipt } = useWaitForTransactionReceipt({ hash: pay.data, chainId: mainnetChainId, pollingInterval: 500 })
   const isConfirming = isApprovalConfirming || isPaymentConfirming
   const isSuccess = payReceipt?.status === 'success'
 
@@ -54,6 +54,7 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
     if (allowance && allowance >= amountRaw) return
     if (!publicClient) throw new Error('Ink RPC is unavailable')
     const approvalHash = await approve.writeContractAsync({
+      account: address,
       chainId: mainnetChainId,
       address: usdcAddress,
       abi: erc20Abi,
@@ -75,6 +76,7 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
     // Only approve if current allowance is insufficient
     await approveIfNeeded(amountRaw)
     await pay.writeContractAsync({
+      account: address,
       chainId: mainnetChainId,
       address: contractAddress,
       abi: GOODBURN_ABI,
@@ -88,6 +90,7 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
     const amountRaw = parseUnits(amountUSDC, USDC_DECIMALS)
     await approveIfNeeded(amountRaw)
     await pay.writeContractAsync({
+      account: address,
       chainId: mainnetChainId,
       address: contractAddress,
       abi: GOODBURN_ABI,
@@ -106,6 +109,7 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
     const totalRaw = items.reduce((sum, item) => sum + item.remainingRaw, 0n)
     await approveIfNeeded(totalRaw)
     await pay.writeContractAsync({
+      account: address,
       chainId: mainnetChainId,
       address: contractAddress,
       abi: GOODBURN_ABI,

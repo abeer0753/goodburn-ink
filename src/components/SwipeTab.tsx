@@ -26,7 +26,6 @@ import {
 } from 'lucide-react'
 import { useEffectiveAccount } from '../hooks/useDevAccount'
 import { useUSDCBalance } from '../hooks/useUSDCBalance'
-import { ConnectWalletButton } from './ConnectWalletButton'
 import { PaySheet } from './PaySheet'
 import { BillDetailModal } from './swipe/BillDetailModal'
 import { GivingControlsSidebar } from './swipe/GivingControlsSidebar'
@@ -228,8 +227,7 @@ export function SwipeTab({
   if (!isConnected) {
   return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 20px', gap: 24, textAlign: 'center' }}>
-        <p style={{ font: '600 20px var(--serif)' }}>Connect your wallet to start swiping</p>
-        <ConnectWalletButton />
+        <p style={{ font: '600 20px var(--serif)' }}>Connect your wallet at the top right to start swiping.</p>
       </div>
     )
   }
