@@ -1,0 +1,48 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "goodburn-ink",
+  "workers_dev": true,
+  "preview_urls": false,
+  "main": "workers/api.ts",
+  "compatibility_date": "2026-11-28",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  // Serve the built React + Vite SPA from ./dist with Workers Static Assets,
+  // routing /api/* through workers/api.ts first.
+  "ai": { "binding": "AI" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Keep D1 on-chain bill/activity cache synchronized in production.
+  "triggers": {
+    "crons": ["*/2 * * * *"]
+  },
+  "ratelimits": [{ "name": "ABUSE_LIMIT", "namespace_id": "60831211", "simple": { "limit": 12, "period": 60 } }],
+  "vars": {
+    "INK_SEPOLIA_RPC": "https://rpc-gel-sepolia.inkonchain.com",
+    "INK_MAINNET_RPC": "https://rpc-gel.inkonchain.com",
+    "GOODBURN_INK_SEPOLIA_ADDRESS": "",
+    "GOODBURN_INK_MAINNET_ADDRESS": "0xb3A0bC75AaF3796b6b318db5944348efc99eB465"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "goodburn-ink-db",
+      "database_id": "05e8b9e8-389b-4691-ae00-6263b69393bb",
+      "migrations_dir": "server/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "goodburn-ink-media"
+    }
+  ]
+}

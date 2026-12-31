@@ -1,0 +1,15 @@
+.swipe-preview { text-align: center; padding: 12px 0 28px; color: var(--ink); }
+.swipe-preview h1 { font: 700 clamp(26px,4vw,36px)/1.1 var(--serif); letter-spacing: -.04em; }
+.swipe-preview p { margin: 6px auto 16px; font-size: 13px; color: var(--text-secondary); }
+.swipe-preview h1 + p { margin-bottom: 40px; }
+.swipe-preview .cd-root { margin-inline: auto; }
+.swipe-preview .cd-overlay.sample-face { color: #fff; text-align: left; padding: 22px; background: linear-gradient(#120f254f,transparent 32%,#130f1b08 43%,#100e1de8 98%); }
+.sample-face div:not(.sample-progress) { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 12px; }
+.sample-face > div { text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+.sample-face h2 { font: 600 clamp(27px,4vw,36px)/1.04 var(--serif); letter-spacing: -.035em; margin: 0 0 20px; color: white; text-wrap: balance; }
+.sample-progress { height: 5px; background: #ffffff38; margin-top: 9px; border-radius: 9px; }
+.sample-progress i { display: block; height: 100%; background: #ffda9f; border-radius: inherit; }
+.sample-actions { display: flex; gap: 9px; margin: 26px 0 10px; z-index: 2; }
+.sample-actions button { background: var(--surface); color: var(--ink); border-radius: 40px; height: 44px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; font-weight: 700; border: 1px solid var(--border); cursor:pointer; }
+.sample-actions button:last-child { background: var(--ink); color: var(--background); }
+.sample-actions button:active { transform: scale(.96); }

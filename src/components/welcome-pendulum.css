@@ -1,0 +1,131 @@
+/* GoodBurn Pendulum welcome shell - hero styles live in src/lib/pendulum/pendulum.css */
+.welcome-pendulum {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  background: #F4EFE6;
+  --pd-font: "Archivo", "Plus Jakarta Sans", system-ui, sans-serif;
+  --pd-track: -0.035em;
+  --pullcord-top: 0px;
+  --pullcord-right: calc(clamp(20px, 4vw, 56px) - 17px);
+  --pullcord-z: 25;
+  --pullcord-ink: rgba(39, 32, 44, 0.45);
+}
+
+.welcome-pendulum .pd-hit {
+  inset: 0;
+  outline-offset: -5px;
+}
+
+.welcome-pendulum .pd-foot {
+  pointer-events: none;
+  padding-bottom: calc(clamp(24px, 5svh, 48px) + env(safe-area-inset-bottom));
+}
+
+.ink-signature {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--pd-ink);
+}
+
+.ink-signature span {
+  font: 900 11px/1 var(--pd-font);
+  text-transform: uppercase;
+  letter-spacing: .17em;
+}
+
+.ink-signature strong {
+  position: relative;
+  font: italic 700 32px/1 Georgia, serif;
+  letter-spacing: -.065em;
+  transform: translateY(-2px) rotate(-5deg);
+}
+
+.ink-signature svg {
+  position: absolute;
+  width: 135%;
+  top: 94%;
+  left: -12%;
+  fill: var(--pd-paper);
+}
+
+.welcome-pendulum .pullcord {
+  pointer-events: none !important;
+  transform: scale(1.2);
+  transform-origin: top right;
+}
+
+/* small ceiling mount so the rope reads as attached to the page */
+.welcome-pendulum .pullcord::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 20px;
+  height: 5px;
+  transform: translateX(-50%);
+  border-radius: 0 0 999px 999px;
+  background: rgba(39, 32, 44, 0.24);
+  box-shadow: 0 3px 8px -4px rgba(0, 0, 0, 0.3);
+}
+
+.welcome-pendulum .pullcord-knob {
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.28));
+}
+
+.welcome-pendulum .pd {
+  --pd-font: "Archivo", "Plus Jakarta Sans", system-ui, sans-serif;
+  --pd-track: -0.035em;
+  --pd-cord: #27202C !important;
+  transition: background-color 520ms cubic-bezier(0.16, 1, 0.3, 1), color 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.welcome-pendulum .pd-wipe {
+  transition: background-color 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.welcome-pendulum .pd-line {
+  transition: color 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* dark theme: charcoal + gold from the GoodBurn dark logo */
+.welcome-pendulum--dark {
+  --pullcord-ink: rgba(201, 167, 107, 0.78);
+}
+
+.welcome-pendulum--dark .pullcord::before {
+  background: rgba(201, 167, 107, 0.38);
+}
+
+.welcome-pendulum--dark .pullcord-knob {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+}
+
+.welcome-pendulum--dark .pd {
+  --pd-cord: #C9A76B !important;
+}
+
+@media (max-width: 760px) {
+  .welcome-pendulum {
+    --pullcord-right: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-pendulum .pd,
+  .welcome-pendulum .pd-wipe,
+  .welcome-pendulum .pd-line {
+    transition: none;
+  }
+}
+
+.ink-reveal {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2147483647;
+  touch-action: none;
+  cursor: progress;
+}
