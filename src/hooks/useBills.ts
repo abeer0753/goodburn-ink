@@ -292,37 +292,47 @@ export function useBillEvents() {
       setLoading(true)
     }
     try {
-      const [billsRes, actRes, reqRes] = await Promise.all([
-        fetch(`${API_BASE}/api/bills?chainId=${chainId}`,    { signal }),
-        fetch(`${API_BASE}/api/activity?chainId=${chainId}`, { signal }),
-        fetch(`${API_BASE}/api/requests?chainId=${chainId}`, { signal }).catch(() => null),
+      async function pages<T>(route:string):Promise<T[]> {
+        const rows:T[]=[]
+        const seen=new Set<string>()
+        for(let offset=0;;offset+=100){
+          const res=await fetch(API_BASE+'/api/'+route+'?chainId='+chainId+'&limit=100&offset='+offset,{signal})
+          if(!res.ok) throw Error('Backend unavailable')
+          const body=await res.json()
+          const page=route==='requests'?body.requests:body
+          if(!Array.isArray(page)) throw Error('Invalid page')
+          const before=rows.length
+          for(const row of page){
+            const key=String(row.eventKey??row.id??JSON.stringify(row))
+            if(!seen.has(key)){seen.add(key);rows.push(row)}
+          }
+          if(rows.length===before && page.length) return rows
+          if(page.length<100) return rows
+        }
+      }
+      const [rawBills,rawActivity,requests]=await Promise.all([
+        pages<IndexedBill>('bills'),pages<IndexedActivity>('activity'),pages<StoredRequest>('requests').catch(()=>null)
       ])
-      if (!billsRes.ok || !actRes.ok) throw new Error('backend unavailable')
-
-      const rawBills:    IndexedBill[]     = await billsRes.json() as IndexedBill[]
-      const rawActivity: IndexedActivity[] = await actRes.json()   as IndexedActivity[]
-      const rawRequests: StoredRequest[]   = reqRes && reqRes.ok
-        ? ((await reqRes.json() as { requests?: StoredRequest[] }).requests ?? [])
-        : []
-
+      const rawRequests=requests??[]
       const convertedBills    = mergeChainAndDbBills(rawBills.map(fromIndexed), rawRequests)
       const convertedActivity = rawActivity.map(fromIndexedActivity)
 
       if (signal?.aborted) return
-      setLoadFailed(!reqRes?.ok)
+      setLoadFailed(!requests)
       setBills(convertedBills)
       setActivity(convertedActivity)
-      setSyncing(false)
 
       // Build leaderboard from activity
+      const counted=new Set<string>()
       const payerMap = new Map<string, { totalPaid: bigint; billCount: number; lastPaidAt: number }>()
       for (const item of convertedActivity) {
         const existing = payerMap.get(item.payer) ?? { totalPaid: 0n, billCount: 0, lastPaidAt: 0 }
         payerMap.set(item.payer, {
           totalPaid:  existing.totalPaid + item.amount,
-          billCount:  existing.billCount + 1,
+          billCount: existing.billCount + (counted.has(item.payer+':'+item.billId)?0:1),
           lastPaidAt: Math.max(existing.lastPaidAt, Number(item.timestamp)),
         })
+        counted.add(item.payer+':'+item.billId)
       }
       setLeaderboard(
         Array.from(payerMap.entries())
@@ -362,7 +372,6 @@ export function useBillEvents() {
   // Refetch cached data without starting an indexer job.
   const refetch = useCallback(async () => {
     setLoading(true)
-    setSyncing(true)
     await fetchAll(abortRef.current?.signal)
   }, [fetchAll])
 

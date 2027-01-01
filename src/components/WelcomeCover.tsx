@@ -1,3 +1,4 @@
+import { InkLogo } from '../components/InkBrand'
 import '@fontsource/archivo/latin-900.css'
 import { useRef, useState, type ReactNode } from 'react'
 import { revealInInk } from '../lib/pendulum/inkReveal'
@@ -73,13 +74,7 @@ export function WelcomeCover({ appearance, onComplete }: WelcomeCoverProps) {
       >
         <footer className="ink-signature">
           <span>Built on</span>{' '}
-          <strong>
-            Ink
-            <svg viewBox="0 0 66 13" aria-hidden="true">
-              <path d="M1 9Q20 -1 55 3Q60 4 55 5Q25 5 2 11Q0 11 1 9Z" />
-              <circle cx="63" cy="4.5" r="2" />
-            </svg>
-          </strong>
+          <InkLogo />
         </footer>
       </PendulumHero>
     </main>

@@ -1,0 +1,19 @@
+.ink-mark, .ink-wordmark {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+  object-fit: contain;
+}
+.ink-mark { margin-inline-end: 5px; }
+.ink-mark[width="20"] { border-radius: 50%; }
+.ink-wordmark { width: auto; height: 20px; }
+[data-theme="dark"] .ink-wordmark { content: url("/ink/ink-logo-white.svg"); }
+.welcome-pendulum .ink-wordmark { content: normal; height: 24px; }
+.welcome-pendulum--dark .ink-wordmark { content: url("/ink/ink-logo-white.svg"); }
+.ink-settlement { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.fund-balance .ink-mark { margin: 0; }
+.df-route span { white-space: nowrap; }
+@media (max-width: 639px) {
+  [aria-label="Ink Mainnet"] .ink-mark { margin: 0; }
+  div[aria-label="Ink Mainnet"] { padding: 2px !important; border: none !important; background: transparent !important; }
+}

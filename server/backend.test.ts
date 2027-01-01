@@ -93,6 +93,8 @@ function invokeApp(
 const DEFAULT_TESTNET_CONTRACT = '0x0000000000000000000000000000000000000123'
 process.env.VITE_GOODBURN_INK_MAINNET_ADDRESS = DEFAULT_TESTNET_CONTRACT
 async function run() {
+  const adminAccount = privateKeyToAccount(generatePrivateKey())
+  process.env.ADMIN_WALLETS=adminAccount.address
   const { app } = await import('./index')
   const {
 
@@ -253,7 +255,7 @@ async function run() {
       const unauthAdmin = await invokeApp(app, 'GET', '/api/admin/requests')
       assert.equal(unauthAdmin.status, 401)
 
-      const adminAccount = privateKeyToAccount(generatePrivateKey())
+
       const nonceRes = await invokeApp(app, 'GET', '/api/admin/nonce')
       assert.equal(nonceRes.status, 200)
       const { nonce, message } = nonceRes.json<{ nonce: string; message: string }>()
@@ -267,6 +269,13 @@ async function run() {
       const { token } = loginRes.json<{ token: string }>()
       assert.ok(token.includes('.'))
 
+      const premature = await invokeApp(app, 'POST', `/api/admin/requests/${createdRequestId}/verify`, {
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({action:'verify'}),
+      })
+      assert.equal(premature.status,409)
+      const { linkOnchainBillRecord }=await import('./localStore')
+      linkOnchainBillRecord(createdRequestId,'999','0x'+'cd'.repeat(32))
       const verifyRes = await invokeApp(app, 'POST', `/api/admin/requests/${createdRequestId}/verify`, {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ action: 'verify', adminNote: 'Reviewed in test' }),

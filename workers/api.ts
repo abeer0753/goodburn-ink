@@ -1,3 +1,4 @@
+import {firstPaymentBlock,scanPayments,type Progress} from '../server/paymentIndex'
 import { readBillMetadata, resolveBillMetadataUrl } from '../src/metadata-response'
 /**
  * GoodBurn / GoodBurn — Production Cloudflare Worker API
@@ -8,7 +9,7 @@ import { readBillMetadata, resolveBillMetadataUrl } from '../src/metadata-respon
 
 import { hashTrackingToken, matchesTrackingToken } from '../server/requestTracking'
 import { matchesImageType } from '../server/imageType'
-import { createPublicClient, formatUnits, http, parseAbi, parseAbiItem, parseUnits, verifyMessage } from 'viem'
+import { createPublicClient, formatUnits, http, parseAbi, parseUnits, verifyMessage } from 'viem'
 import {
   fetchTxReceipt,
   verifyCreatedReceiptLogs,
@@ -52,9 +53,6 @@ const CONTRACT_READ_ABI = parseAbi([
   'function manualTreasury() view returns (address)',
   'function isExternalBill(uint256 id) view returns (bool)',
 ])
-const PAID_EVENT_ABI = parseAbiItem(
-  'event BillPaid(uint256 indexed id, address indexed payer, address indexed requester, uint256 amount, string txNote, uint256 timestamp)',
-)
 const STATUS_MAP = ['Open', 'Paid', 'Cancelled', 'Expired'] as const
 
 interface RequestRow {
@@ -314,16 +312,30 @@ async function syncChainToD1(env: WorkerEnv, chainId: number): Promise<void> {
   }
 
   const client = createPublicClient({ transport: http(rpcUrl) })
-  const countBig = await client.readContract({
-    address: contractAddress as `0x${string}`,
-    abi: CONTRACT_READ_ABI,
-    functionName: 'billCount',
-  })
-  const count = Number(countBig)
-  const startId = Math.max(1, count - 49)
-
-  for (let id = count; id >= startId; id--) {
-    try {
+  const started = Date.now()
+  const address = contractAddress.toLowerCase() as `0x${string}`
+  const state = await env.DB.prepare('SELECT last_block FROM indexer_state WHERE chain_id = ?')
+    .bind(chainId).first<{last_block:string}>()
+  // Numeric v1 checkpoints contain no split history. Replay into a separate namespace.
+  const prior = state?.last_block.startsWith('{') ? JSON.parse(state.last_block) as {
+    address:string; next:string; partial:Progress; bill:number
+  } : null
+  const cursor = prior?.address===address ? prior : null
+  const head = (await client.getBlock({blockTag:'finalized'})).number
+  const count = Number(await client.readContract({address,abi:CONTRACT_READ_ABI,functionName:'billCount'}))
+  const from = cursor ? BigInt(cursor.next) : firstPaymentBlock(address)
+  const end = from+7999n < head ? from+7999n : head
+  const scan = await scanPayments(client,address,chainId,from,end,cursor?.partial??{},async id=>
+    (await client.readContract({address,abi:CONTRACT_READ_ABI,functionName:'getBill',args:[id]})).requester)
+  // Refresh recent bills, touched bills and a rotating slice of older IDs.
+  const ids = new Set(scan.rows.map(r=>Number(r.payload.billId)))
+  for(let i=count;i>Math.max(0,count-5);i--) ids.add(i)
+  let bill = cursor?.bill??1
+  for(let i=0;i<Math.min(count,8);i++){
+    if(bill>count) bill=1
+    ids.add(bill++)
+  }
+  for(const id of ids){
       const r = await client.readContract({
         address: contractAddress as `0x${string}`,
         abi: CONTRACT_READ_ABI,
@@ -351,50 +363,20 @@ async function syncChainToD1(env: WorkerEnv, chainId: number): Promise<void> {
       }
       await env.DB.prepare(
         `INSERT INTO indexed_bills (chain_id, bill_id, payload_json, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(chain_id, bill_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`,
-      ).bind(chainId, payload.id, JSON.stringify(payload), Date.now()).run()
-    } catch {
-      // skip individual failing bill read
-    }
-  }
+         ON CONFLICT(chain_id, bill_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at WHERE indexed_bills.updated_at <= excluded.updated_at`,
+      ).bind(chainId, payload.id, JSON.stringify(payload), started).run()
 
-  try {
-    const head = await client.getBlockNumber()
-    const fromBlock = head > 190n ? head - 190n : 0n
-    const logs = await client.getLogs({
-      address: contractAddress as `0x${string}`,
-      event: PAID_EVENT_ABI,
-      fromBlock,
-      toBlock: head,
-    })
-    for (const log of logs) {
-      const key = `${log.transactionHash ?? ''}:${log.logIndex ?? 0}`
-      const payload = {
-        billId: log.args.id?.toString() ?? '0',
-        payer: log.args.payer?.toLowerCase() ?? '',
-        requester: log.args.requester?.toLowerCase() ?? '',
-        amount: log.args.amount?.toString() ?? '0',
-        txNote: log.args.txNote ?? '',
-        timestamp: log.args.timestamp?.toString() ?? '0',
-        txHash: log.transactionHash ?? '',
-        chainId,
-      }
-      const tsNum = Number(log.args.timestamp ?? 0n)
-      await env.DB.prepare(
-        `INSERT INTO indexed_activity (chain_id, activity_key, timestamp_num, payload_json) VALUES (?, ?, ?, ?)
-         ON CONFLICT(chain_id, activity_key) DO NOTHING`,
-      ).bind(chainId, key, tsNum, JSON.stringify(payload)).run()
-    }
-    await env.DB.prepare(
-      `INSERT INTO indexer_state (chain_id, last_block, ready, updated_at) VALUES (?, ?, 1, ?)
-       ON CONFLICT(chain_id) DO UPDATE SET last_block = excluded.last_block, ready = 1, updated_at = excluded.updated_at`,
-    ).bind(chainId, head.toString(), Date.now()).run()
-  } catch {
-    await env.DB.prepare(
-      `INSERT INTO indexer_state (chain_id, last_block, ready, updated_at) VALUES (?, '0', 1, ?)
-       ON CONFLICT(chain_id) DO UPDATE SET ready = 1, updated_at = excluded.updated_at`,
-    ).bind(chainId, Date.now()).run()
   }
+  const writes=scan.rows.map(({key,payload})=>env.DB.prepare(
+    'INSERT OR IGNORE INTO indexed_activity (chain_id,activity_key,timestamp_num,payload_json) VALUES (?,?,?,?)'
+  ).bind(chainId,'v2:'+address+':'+key,Number(payload.timestamp),JSON.stringify(payload)))
+  const next=JSON.stringify({address,next:String(end>=from?end+1n:from),partial:scan.partial,bill})
+  writes.push(env.DB.prepare(
+    `INSERT INTO indexer_state (chain_id,last_block,ready,updated_at) VALUES (?,?,?,?)
+     ON CONFLICT(chain_id) DO UPDATE SET last_block=excluded.last_block,ready=excluded.ready,updated_at=excluded.updated_at
+     WHERE indexer_state.last_block=?`
+  ).bind(chainId,next,end===head?1:0,started,state?.last_block??'0'))
+  await env.DB.batch(writes)
 }
 
 export default {
@@ -448,17 +430,17 @@ export default {
           ctx.waitUntil(syncChainToD1(env, chainId).catch(() => {}))
         }
         const rows = await env.DB.prepare(
-          'SELECT payload_json FROM indexed_bills WHERE chain_id = ? ORDER BY CAST(bill_id AS INTEGER) DESC LIMIT 100',
-        ).bind(chainId).all<{ payload_json: string }>()
+          'SELECT payload_json FROM indexed_bills WHERE chain_id = ? ORDER BY CAST(bill_id AS INTEGER) DESC LIMIT 100 OFFSET ?',
+        ).bind(chainId, Math.max(0, Number(url.searchParams.get('offset')) || 0)).all<{ payload_json: string }>()
         return json(rows.results.map(r => JSON.parse(r.payload_json)))
       }
 
       if (path === '/api/activity' && request.method === 'GET') {
         const chainId = Number(url.searchParams.get('chainId') || INK_MAINNET_ID)
         const rows = await env.DB.prepare(
-          'SELECT payload_json FROM indexed_activity WHERE chain_id = ? ORDER BY timestamp_num DESC LIMIT 100',
-        ).bind(chainId).all<{ payload_json: string }>()
-        return json(rows.results.map(r => JSON.parse(r.payload_json)))
+          'SELECT activity_key,payload_json FROM indexed_activity WHERE chain_id = ? AND activity_key LIKE ? ORDER BY timestamp_num DESC, activity_key DESC LIMIT 100 OFFSET ?',
+        ).bind(chainId, 'v2:'+resolveChainConfig(env,chainId).contractAddress.toLowerCase()+':%', Math.max(0, Number(url.searchParams.get('offset')) || 0)).all<{ activity_key:string; payload_json: string }>()
+        return json(rows.results.map(r => ({...JSON.parse(r.payload_json),eventKey:r.activity_key})))
       }
 
       // Media Upload -> R2
@@ -701,7 +683,8 @@ export default {
         const receipt = await fetchTxReceipt(rpcUrl, body.txHash)
 
         let logIndexStr: string
-        let verifiedIsFull = Boolean(body.fullPay)
+        let verifiedIsFull: boolean
+        let verifiedPayer: string
         let verifiedFundedRaw: bigint | null = null
 
         {
@@ -722,6 +705,8 @@ export default {
           if (!verified.logIndex || !/^0x[0-9a-f]+$/i.test(verified.logIndex)) {
             return json({ error: 'Payment receipt has no valid log index' }, 409)
           }
+          if (!verified.payer) return json({error:'Missing payer in receipt'},409)
+          verifiedPayer = verified.payer.toLowerCase()
           logIndexStr = verified.logIndex
           verifiedIsFull = Boolean(verified.isFullPay)
           verifiedFundedRaw = parseUnits(verified.fundedUsdc || '0', 6)
@@ -768,7 +753,7 @@ export default {
                SELECT 1 FROM request_payment_events WHERE chain_id = ? AND tx_hash = ? AND log_index = ? AND write_id = ?
              )`,
           ).bind(
-            nextFunded, (verified.payer || body.paidBy).toLowerCase(), txHashNorm,
+            nextFunded, verifiedPayer, txHashNorm,
             Math.floor(now / 1000), nextFulfillment, nextVerification, nextStatus, now,
             row.id, row.chain_id, txHashNorm, logIndex, writeId,
           ),
@@ -816,7 +801,7 @@ export default {
           sql += ' AND category = ?'
           binds.push(category)
         }
-        sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?'
+        sql += ' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
         binds.push(limit, offset)
 
         const res = await env.DB.prepare(sql).bind(...binds).all<RequestRow>()
@@ -988,11 +973,31 @@ export default {
             txHash: existing.tx_hash,
             fulfillmentStatus: existing.fulfillment_status,
             donorTxHash: existing.donor_tx_hash,
+            amountUsdc: existing.amount_usdc,
+            fulfillmentProof: existing.fulfillment_proof,
             fundedUsdc: existing.funded_usdc,
             verificationStatus: existing.verification_status,
           }, body.fulfillmentProof)
           if (transitionError) return json({ error: transitionError }, 409)
           const now = Date.now()
+          if (body.action === 'mark_manual_paid') {
+            const address = env.GOODBURN_INK_MAINNET_ADDRESS
+            if (existing.chain_id !== INK_MAINNET_ID || !validExternalContract(address) ||
+                existing.onchain_contract_address?.toLowerCase() !== address.toLowerCase() ||
+                existing.payout_address.toLowerCase() !== EXTERNAL_TREASURY.toLowerCase())
+              return json({error:'Unexpected external settlement destination'},409)
+            const client = createPublicClient({transport:http(resolveChainConfig(env, existing.chain_id).rpcUrl)})
+            const blockNumber = await client.getBlockNumber()
+            const params = {address, abi:CONTRACT_READ_ABI, blockNumber, args:[BigInt(existing.onchain_bill_id!)]} as const
+            const [bill,external] = await Promise.all([
+              client.readContract({...params,functionName:'getBill'}),
+              client.readContract({...params,functionName:'isExternalBill'})
+            ])
+            if (!external || bill.status !== 1 || bill.funded !== bill.amount ||
+                bill.amount !== parseUnits(existing.amount_usdc,6) ||
+                bill.payoutAddress.toLowerCase() !== EXTERNAL_TREASURY.toLowerCase())
+              return json({error:'External settlement could not be confirmed on Ink'},409)
+          }
           const isReject = body.action === 'reject'
           const isManualPaid = body.action === 'mark_manual_paid'
           const verification = isReject ? 'rejected' : 'verified'
@@ -1003,12 +1008,10 @@ export default {
             `UPDATE requests SET verification_status = ?,
              fulfillment_status = CASE
                WHEN ? IS NOT NULL THEN ?
-               WHEN fulfillment_status = 'donor_paid_pending_manual' THEN 'verified'
                ELSE fulfillment_status
              END,
              status = CASE
                WHEN ? IS NOT NULL THEN ?
-               WHEN fulfillment_status = 'donor_paid_pending_manual' THEN 'Paid'
                ELSE status
              END,
              fulfillment_proof = COALESCE(?, fulfillment_proof),
@@ -1020,7 +1023,7 @@ export default {
             fulfillment,
             status,
             status,
-            body.fulfillmentProof?.trim() || null,
+            isManualPaid ? body.fulfillmentProof!.trim() : null,
             body.adminNote?.trim() || null,
             adminSub,
             now,

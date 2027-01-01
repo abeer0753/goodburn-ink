@@ -1,3 +1,4 @@
+import {firstPaymentBlock,scanPayments,type Progress} from './paymentIndex'
 import { readBillMetadata, resolveBillMetadataUrl } from '../src/metadata-response'
 /**
  * GoodBurn on-chain indexer
@@ -63,9 +64,7 @@ const CHAIN_CFGS: ChainCfg[] = [
 const CREATED_ABI = parseAbiItem(
   'event BillCreated(uint256 indexed id, address indexed requester, address payoutAddress, uint256 amount, string metadataURI, uint256 deadline)'
 )
-const PAID_ABI = parseAbiItem(
-  'event BillPaid(uint256 indexed id, address indexed payer, address indexed requester, uint256 amount, string txNote, uint256 timestamp)'
-)
+
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -92,6 +91,7 @@ export interface IndexedBill {
 }
 
 export interface IndexedActivity {
+  eventKey?: string
   billId:    string
   payer:     string
   requester: string
@@ -119,11 +119,11 @@ export function getBills(chainId?: number): IndexedBill[] {
 export function getActivity(chainId?: number): IndexedActivity[] {
   const all = Array.from(activityStore.values())
   const filtered = chainId ? all.filter(a => a.chainId === chainId) : all
-  return filtered.sort((a, b) => Number(BigInt(b.timestamp) - BigInt(a.timestamp))).slice(0, 100)
+  return filtered.sort((a, b) => Number(BigInt(b.timestamp) - BigInt(a.timestamp)))
 }
 
 export function isReady(chainId: number): boolean {
-  return initialised.has(chainId)
+  return initialised.has(chainId) && history.get(chainId)?.ready===true
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -223,40 +223,20 @@ async function fetchBillById(
 
 const MAX_RANGE = 1000n
 
-/** Keep each Ink RPC log request within the provider's block limit. */
-async function fetchPaidLogs(
-  client: ViemClient,
-  contract: `0x${string}`,
-  fromBlock: bigint,
-  toBlock: bigint,
-  chainId: number,
-) {
-  try {
-    const logs = []
-    for (let start = fromBlock; start <= toBlock; start += MAX_RANGE) {
-      const end = start + MAX_RANGE - 1n
-      logs.push(...await client.getLogs({ address: contract, event: PAID_ABI, fromBlock: start, toBlock: end < toBlock ? end : toBlock }))
-    }
-    for (const log of logs as unknown[]) {
-      const l = log as {
-        args: { id: bigint; payer: string; requester: string; amount: bigint; txNote: string; timestamp: bigint }
-        transactionHash?: string
-      }
-      const key = l.transactionHash ?? `${l.args.id}-${l.args.payer}-${l.args.timestamp}`
-      activityStore.set(key, {
-        billId:    l.args.id.toString(),
-        payer:     l.args.payer,
-        requester: l.args.requester,
-        amount:    l.args.amount.toString(),
-        txNote:    l.args.txNote,
-        timestamp: l.args.timestamp.toString(),
-        txHash:    l.transactionHash,
-        chainId,
-      })
-    }
-  } catch (e) {
-    console.warn(`[indexer] BillPaid getLogs chain=${chainId}: ${e instanceof Error ? e.message.slice(0, 80) : String(e)}`)
-  }
+const history = new Map<number,{next:bigint;partial:Progress;ready:boolean}>()
+async function updateHistory(client:ViemClient,contract:`0x${string}`,chainId:number) {
+  const prior=history.get(chainId)
+  const from=prior?.next??firstPaymentBlock(contract)
+  const head=(await client.getBlock({blockTag:'finalized'})).number
+  if(from>head) return
+  const end=from+7999n<head?from+7999n:head
+  const scan=await scanPayments(client,contract,chainId,from,end,prior?.partial??{},async id=>{
+    const bill=billStore.get(chainId+'-'+id)??await fetchBillById(client,contract,id,chainId)
+    if(!bill) throw Error('Cannot resolve requester')
+    return bill.requester
+  })
+  for(const row of scan.rows) activityStore.set(row.key,{...row.payload,eventKey:row.key})
+  if(history.get(chainId)===prior) history.set(chainId,{next:end+1n,partial:scan.partial,ready:end===head})
 }
 
 // ── Per-chain tick ────────────────────────────────────────────────────────────
@@ -278,6 +258,7 @@ async function indexChain(cfg: ChainCfg) {
   const contract = cfg.contract as `0x${string}`
 
   try {
+    await updateHistory(client,contract,cfg.id).catch(e=>console.warn('Activity sync pending',String(e).slice(0,120)))
     const head = await client.getBlockNumber()
 
     // ── Initial load: read billCount then fetch all bills in parallel ─────────
@@ -293,9 +274,6 @@ async function indexChain(cfg: ChainCfg) {
         const bill = await fetchBillById(client, contract, id, cfg.id)
         if (bill) billStore.set(`${cfg.id}-${id}`, bill)
       }, 4)
-      // Also fetch recent BillPaid logs for the activity feed
-      const lookback = head > 10000n ? head - 10000n : 0n
-      if (count > 0) await fetchPaidLogs(client, contract, lookback, head, cfg.id)
       initialised.add(cfg.id)
       lastBlock.set(cfg.id, head)
       console.log(`[indexer] chain=${cfg.id} initial load done — ${getBills(cfg.id).length} bills`)
@@ -321,7 +299,7 @@ async function indexChain(cfg: ChainCfg) {
           newBillIds.push(l.args.id)
         }
       } catch (e) {
-        console.warn(`[indexer] BillCreated getLogs chunk ${cursor}→${toBlock}: ${e instanceof Error ? e.message.slice(0, 80) : String(e)}`)
+        throw new Error(`[indexer] BillCreated getLogs chunk ${cursor}→${toBlock}: ${e instanceof Error ? e.message.slice(0, 80) : String(e)}`)
       }
       cursor = toBlock + 1n
     }
@@ -329,9 +307,6 @@ async function indexChain(cfg: ChainCfg) {
       const bill = await fetchBillById(client, contract, id, cfg.id)
       if (bill) billStore.set(`${cfg.id}-${id}`, bill)
     }, 4)
-
-    // Fetch new BillPaid logs
-    await fetchPaidLogs(client, contract, from, head, cfg.id)
 
     // Re-enrich Open bills in parallel to catch state changes (someone paid)
     const openEntries = Array.from(billStore.entries())

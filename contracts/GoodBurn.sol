@@ -81,6 +81,8 @@ contract GoodBurn is Ownable2Step, ReentrancyGuard, Pausable {
     error ZeroAddress();
     error MetadataURIEmpty();
     error EmptyProof();
+    error FundingIncomplete(uint256 id);
+    error ProofAlreadyRecorded(uint256 id);
     error EmptyBatch();
     error BatchTooLarge(uint256 length);
     error InsufficientVaultBalance(uint256 available, uint256 required);
@@ -314,6 +316,9 @@ contract GoodBurn is Ownable2Step, ReentrancyGuard, Pausable {
     function markManualFulfilled(uint256 id, string calldata proofURI) external onlyOwner {
         _requireBillExists(id);
         if (!isExternalBill[id]) revert NotExternalBill(id);
+        Bill storage bill = bills[id];
+        if (bill.status != BillStatus.Paid || bill.funded != bill.amount) revert FundingIncomplete(id);
+        if (bytes(manualFulfillmentProof[id]).length != 0) revert ProofAlreadyRecorded(id);
         if (bytes(proofURI).length == 0) revert EmptyProof();
         manualFulfillmentProof[id] = proofURI;
         emit ManualBillFulfilled(id, proofURI);

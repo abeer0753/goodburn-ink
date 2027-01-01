@@ -1,5 +1,7 @@
 # GoodBurn on Ink
 
+Open **Docs** in the running app at `/docs`. The [guides](src/guides.ts) and [interface reference](src/Docs.tsx) use the Ink app configuration and frontend ABI. Historical Base migration notes, Arc instructions and the old whitepaper describe earlier designs. Use the Ink configuration and deployed contract for current integrations.
+
 GoodBurn lets a requester submit a bill for review. A donor can pay the remaining balance or contribute part of it in native USDC. A wallet transfer alone cannot confirm that the original vendor was paid.
 
 ## Local preview

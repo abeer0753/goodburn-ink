@@ -3,6 +3,23 @@ import type { Bill } from '../src/types'
 import { plan } from '../src/defi/plan'
 import { amountRaw, asset, stocks } from '../src/defi/assets'
 import { getAddress } from 'viem'
+import { swapBalanceIssue, swapGasReserve } from '../src/defi/swapLimits'
+
+const gasToken = { chainId: 57073, address: '0x' + '0'.repeat(40), decimals: 18 }
+const reserve = swapGasReserve([
+  { type: 'SUM', amount: '100', token: gasToken },
+  { type: 'SEND', amount: '80', token: gasToken },
+], 57073)
+assert.equal(reserve, 120n)
+assert.equal(swapBalanceIssue(900n, 1020n, 1020n, reserve, 0n, true), undefined)
+assert.match(swapBalanceIssue(900n, 1019n, 1019n, reserve, 0n, true) ?? '', /network fees/)
+assert.match(swapBalanceIssue(901n, 900n, 120n, reserve, 0n) ?? '', /token balance/)
+assert.match(swapBalanceIssue(900n, 900n, 120n, undefined, 0n) ?? '', /Gas estimate/)
+
+assert.equal(amountRaw('.1', 18), 100000000000000000n)
+assert.equal(amountRaw(' 1. ', 6), 1000000n)
+assert.equal(amountRaw('0.0000001', 6), 0n)
+assert.equal(amountRaw((2n ** 256n).toString(), 0), 0n)
 
 const wallet = '0x1111111111111111111111111111111111111111'
 const target = '0x2222222222222222222222222222222222222222'

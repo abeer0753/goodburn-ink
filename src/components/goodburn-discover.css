@@ -205,3 +205,29 @@
   color: var(--on-primary);
   border-color: transparent;
 }
+
+.sidebar-tools {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.sidebar-tools > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 13px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink2);
+  font: 600 14px/1.4 var(--sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+.sidebar-tools > :is(a, button):is(:hover, :focus-visible) {
+  background: var(--card);
+  color: var(--ink);
+}

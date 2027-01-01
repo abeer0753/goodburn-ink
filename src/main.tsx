@@ -17,7 +17,9 @@ import { lazy, Suspense } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './index.css'
 
-const App = import.meta.env.MODE === 'ink-admin' ? lazy(() => import('./AdminApp')) : lazy(() => import('./App'))
+const App = import.meta.env.MODE === 'ink-admin' ? lazy(() => import('./AdminApp'))
+  : /^\/docs(?:\/|$)/.test(location.pathname) ? lazy(() => import('./Docs'))
+  : lazy(() => import('./App'))
 const queryClient = new QueryClient()
 
 createRoot(document.getElementById('root')!).render(

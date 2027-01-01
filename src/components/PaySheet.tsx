@@ -1,7 +1,8 @@
+import { InkLogo, InkMark } from '../components/InkBrand'
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import type { Market } from '../defi/assets'
 import '../defi/finance.css'
-import { Check, Loader2, Zap } from 'lucide-react'
+import { ArrowLeftRight, ArrowDownUp, ChartNoAxesCombined, Check, Loader2, Zap } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatUnits, parseUnits } from 'viem'
 import type { Bill } from '../types'
@@ -11,7 +12,7 @@ import { usePreApprove } from '../hooks/usePreApprove'
 import { useUSDCBalance } from '../hooks/useUSDCBalance'
 import { useAccount } from 'wagmi'
 import { recordPaidRequest } from '../request-link'
-import { AmountReadout, AmountSlider } from './ui/amount-slider'
+import { AmountSlider } from './ui/amount-slider'
 
 const Exchange = lazy(()=>import('../defi/Exchange').then(m=>({default:m.Exchange})))
 const spring  = { type: 'spring' as const, stiffness: 380, damping: 38 }
@@ -33,7 +34,9 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
   const [mode,       setMode]       = useState<'full' | 'partial'>('full')
   const [partialAmt, setPartialAmt] = useState('')
 
-  const { raw: balance, display: balDisplay } = useUSDCBalance(address)
+  const { raw: balance, isLoading, isError: balanceError, refetch } = useUSDCBalance(address)
+  const [adding, setAdding] = useState(!!initialFunding)
+  const [paying, setPaying] = useState(false)
   const { payBill, contribute, isPending, isConfirming, isSuccess, hash, error, reset, isApproved } = usePayBill(bill?.contractAddress)
   const preApprove = usePreApprove()
   const syncedHashRef = useRef<string | null>(null)
@@ -50,7 +53,7 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
 
   const remaining  = bill ? bill.amount - bill.funded : 0n
   const remFloat   = parseFloat(formatUnits(remaining, USDC_DECIMALS))
-  const remDisplay = remFloat.toLocaleString('en-US', { minimumFractionDigits: 2 })
+  const remDisplay = remFloat.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
   const fullAmt    = formatUnits(remaining,USDC_DECIMALS)
   const sliderMin  = 1
   const sliderMax  = Math.max(1, Math.floor(remFloat))
@@ -92,9 +95,15 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
     if (!partialAmt) return 0n
     try { return parseUnits(partialAmt, USDC_DECIMALS) } catch { return 0n }
   })()
-  const hasEnough  = mode === 'full'
-    ? balance >= remaining
-    : balance >= partialAmountBigInt
+  const due = mode === 'full' ? remaining : partialAmountBigInt
+  const validAmount = due > 0n && due <= remaining
+  const ready = !!address && !isLoading && !balanceError
+  const missing = due > balance ? due - balance : 0n
+  const hasEnough = ready && validAmount && missing === 0n
+  const locked = routing || paying || isPending || isConfirming || preApprove.isPending || preApprove.isConfirming
+  const showSources = routing || (!locked && ready && validAmount && (missing > 0n || adding))
+  const showExchange = showSources && !!funding
+  const dollars = (raw: bigint) => formatUnits(raw, USDC_DECIMALS)
 
   // whole-dollar display (no trailing .00 if whole)
   const amtFloat = bill ? parseFloat(formatUnits(bill.amount, USDC_DECIMALS)) : 0
@@ -115,7 +124,8 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
   }
 
   async function handlePay() {
-    if (!bill) return
+    if (!bill || locked || !hasEnough || showExchange) return
+    setPaying(true)
     setActionError(null)
     const finalNote = anonMode ? (txNote.trim() ? `[anon] ${txNote.trim()}` : '[anon]') : txNote
     try {
@@ -127,12 +137,15 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
       }
     } catch (caught) {
       setActionError(caught instanceof Error ? caught.message : 'Payment could not be submitted')
+    } finally {
+      setPaying(false)
     }
   }
 
   function handleClose() {
-    if(routing||isPending||isConfirming)return
+    if(locked)return
     setFunding(initialFunding)
+    setAdding(!!initialFunding)
     if (recordState === 'syncing' || recordState === 'error') return
     if (isSuccess) onSuccess()
     reset()
@@ -183,9 +196,7 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                     <Check size={32} strokeWidth={2.2} />
                   </div>
                   <h2 style={{ font: '400 var(--text-display-md)/1.1 var(--font-display)' }}>Bill Paid!</h2>
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 99, background: 'var(--ok-dim)', color: 'var(--ok)' }}>
-                    ⚡ Settled in ~0.5s on Ink
-                  </span>
+                  <span className="ink-settlement">Settled on <InkLogo /></span>
                   <p style={{ color: 'var(--mute)', fontSize: 14 }}>The billionaire has spoken. The bill is handled.</p>
                   {hash && (
                     <a href={txUrl(hash)} target="_blank" rel="noreferrer" style={{ color: 'var(--gold)', fontSize: 13, fontWeight: 600 }}>View on explorer ↗</a>
@@ -213,7 +224,7 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                       <h2 style={{ font: '700 var(--text-h2)/1.2 var(--font-body)' }}>Pay Bill</h2>
                       {bill.title && <p style={{ fontSize: 13, color: 'var(--mute)', marginTop: 2 }}>{bill.title}</p>}
                     </div>
-                    <button onClick={handleClose}
+                    <button aria-label="Close payment" disabled={locked} onClick={handleClose}
                       style={{ background: 'var(--s2)', border: 0, borderRadius: '50%', width: 36, height: 36, cursor: 'pointer', color: 'var(--mute)', fontSize: 20, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       ×
                     </button>
@@ -225,16 +236,16 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                     <p style={{ font: '700 var(--text-amount)/1.15 var(--font-body)', fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
                       ${remDisplay} <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--mute)' }}>USDC</span>
                     </p>
-                    {bill.title && <p style={{ fontSize: 13, color: 'var(--mute)', marginTop: 6 }}>{bill.title} · ${amtDisplay} total</p>}
+                    {bill.funded > 0n && <p style={{ fontSize: 13, color: 'var(--mute)', marginTop: 6 }}>${amtDisplay} total</p>}
                   </div>
 
                   {/* mode toggle */}
                   <div style={{ display: 'flex', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--line)', marginBottom: 18 }}>
                     {(['full', 'partial'] as const).map(m => (
-                      <button key={m} onClick={() => {
+                      <button key={m} disabled={locked} aria-pressed={mode===m} onClick={() => {
                         setMode(m)
                         if (m === 'partial' && !partialAmt) {
-                          setPartialAmt(String(Math.min(sliderMax, Math.max(sliderMin, Math.round(sliderMax * 0.4)))))
+                          setPartialAmt(remFloat < 1 ? fullAmt : String(Math.min(sliderMax, Math.max(sliderMin, Math.round(sliderMax * 0.4)))))
                         }
                       }} style={{
                         flex: 1, padding: '12px 0', fontSize: 14, fontWeight: 600, cursor: 'pointer',
@@ -250,18 +261,16 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                   {mode === 'partial' && (
                     <div className="gb-sheet-card">
                       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                          <AmountReadout value={sliderVal} className="text-5xl leading-none" />
-                          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--mute)' }}>USDC</span>
-                        </div>
+                        <span style={{ fontSize: 13, fontWeight: 600, alignSelf:'center' }}>Contribution · USDC</span>
                         <input
                           aria-label="Contribute amount in USDC"
+                          disabled={locked}
                           inputMode="decimal"
                           value={partialAmt}
-                          onChange={e => { const v = e.target.value.replace(/[^0-9.]/g,''); if (v===''||/^\d*\.?\d*$/.test(v)) setPartialAmt(v) }}
+                          onChange={e => { const v = e.target.value; if (/^\d*\.?\d{0,6}$/.test(v)) setPartialAmt(v) }}
                           placeholder="0.00"
                           style={{
-                            width: 96, textAlign: 'right', background: 'var(--surface-muted)',
+                            width: '46%', textAlign: 'right', background: 'var(--surface-muted)',
                             border: '1px solid var(--line)', borderRadius: 10, padding: '6px 10px',
                             font: '600 14px var(--font-body)', fontVariantNumeric: 'tabular-nums',
                             color: 'var(--text-primary)', outline: 'none',
@@ -269,7 +278,8 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                         />
                       </div>
 
-                      <AmountSlider
+                      {sliderMax > 1 && <><AmountSlider
+                        disabled={locked}
                         min={sliderMin}
                         max={sliderMax}
                         step={1}
@@ -280,26 +290,52 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--mute)', marginTop: 8, fontVariantNumeric: 'tabular-nums' }}>
                         <span>${sliderMin}</span>
-                        <span>Balance: {balDisplay} USDC</span>
                         <span>${sliderMax}</span>
-                      </div>
+                      </div></>}
                     </div>
                   )}
 
-                  <div className="fin-fund">
-                    <small>Fund this bill · Ink USDC</small>
-                    <nav aria-label="Funding source">
-                      {(['bridge','swap','xstocks'] as const).map(m=><button type="button" key={m}
-                        disabled={routing||isPending||isConfirming} aria-pressed={funding===m}
-                        onClick={()=>setFunding(funding===m?undefined:m)}>
-                        {{bridge:'Bridge',swap:'Swap ETH',xstocks:'xStocks'}[m]}</button>)}
-                    </nav>
-                    {funding&&<Suspense fallback={<p>Loading routes…</p>}>
-                      <p>Step 1 · Receive USDC in your wallet. Step 2 · Confirm your payment below.</p>
+                  <section className="fin-fund" aria-label="Payment balance">
+                    <div className="fund-balance">
+                      <span><InkMark /> Ink balance</span>
+                      {!address ? <small>Wallet disconnected</small> : balanceError ?
+                        <button disabled={locked} onClick={()=>void refetch()}>Retry balance</button> :
+                        isLoading ? <small>Checking…</small> : <b>{dollars(balance)} USDC</b>}
+                    </div>
+                    {!address && <p>Close this sheet and connect your wallet at the top right.</p>}
+                    {!validAmount && <p role="alert">Enter a positive amount up to {fullAmt} USDC.</p>}
+                    {ready && validAmount && <div className="fund-gap">
+                      {missing > 0n ? <>
+                        <strong aria-live="polite">Add {dollars(missing)} USDC</strong>
+                        {balance > 0n && <button disabled={locked} onClick={()=>{
+                          setMode('partial')
+                          setPartialAmt(dollars(balance))
+                          setAdding(false)
+                          setFunding(undefined)
+                        }}>Give {dollars(balance)} instead</button>}
+                      </> : <>
+                        <span><Check size={15}/> Balance covers payment</span>
+                        <button disabled={locked} onClick={()=>{setAdding(!adding);setFunding(undefined)}}>
+                          {adding ? 'Use balance' : 'Add funds'}
+                        </button>
+                      </>}
+                    </div>}
+                    {showSources && <nav aria-label="Add USDC with">
+                      {([
+                        ['bridge', 'Bridge', ArrowLeftRight],
+                        ['swap', 'Swap ETH', ArrowDownUp],
+                        ['xstocks', 'xStocks', ChartNoAxesCombined],
+                      ] as const).map(([id,label,Icon])=><button type="button" key={id}
+                        disabled={locked} aria-pressed={funding===id}
+                        onClick={()=>setFunding(funding===id ? undefined : id)}>
+                        <Icon size={16}/>{label}</button>)}
+                    </nav>}
+                    {showExchange && funding && <Suspense fallback={<p>Loading routes…</p>}>
                       <Exchange key={funding} mode={funding} stock={initialStock} onBusy={setRouting}
-                        needed={(mode==='full'?remaining:partialAmountBigInt)-balance}/>
+                        needed={missing} onFunded={(available)=>{if(available>=due){setAdding(false);setFunding(undefined)}}}/>
                     </Suspense>}
-                  </div>
+                  </section>
+                  {(hasEnough || (locked && !routing)) && !showExchange && <>
                   {/* note */}
                   <input
                     type="text" value={txNote}
@@ -311,11 +347,6 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                   />
 
                   {/* errors */}
-                  {!hasEnough && (
-                    <p style={{ fontSize: 13, textAlign: 'center', color: 'var(--danger)', marginBottom: 12 }}>
-                      Insufficient Ink USDC. Bridge funds or swap an asset above.
-                    </p>
-                  )}
                   {error && (
                     <p style={{ fontSize: 13, textAlign: 'center', color: 'var(--danger)', marginBottom: 12 }}>
                       {error.message.includes('User rejected') ? 'Transaction cancelled.' : 'Transaction failed. Please try again.'}
@@ -323,6 +354,9 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                   )}
                   {actionError && <p role="alert" style={{ fontSize: 13, textAlign: 'center', color: 'var(--danger)', marginBottom: 12 }}>{actionError}</p>}
 
+                  {bill.payoutMode === 'external' && <p style={{fontSize:13,marginBottom:8}}>
+                    Funds go to the GoodBurn treasury. The team pays the provider separately. Partial payments transfer immediately.
+                  </p>}
                   {/* Payout destination */}
                   {bill.payoutAddress && bill.payoutAddress !== '0x0000000000000000000000000000000000000000' && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--s1)', border: '1px solid var(--line)', borderRadius: 12, padding: '10px 14px', marginBottom: 4, fontSize: 12 }}>
@@ -332,17 +366,15 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                   )}
 
                   {/* Pre-approve banner — shown when not yet pre-approved */}
-                  {!funding && !bill.contractAddress && !isApproved && !preApprove.isApproved && (
-                    <div style={{ background: 'rgba(233,200,128,.07)', border: '1px solid rgba(233,200,128,.2)', borderRadius: 14, padding: '12px 14px', marginBottom: 4 }}>
-                      <p style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--gold)', fontWeight: 600, marginBottom: 6 }}>
-                        <Zap size={14} strokeWidth={1.75} /> Enable instant payments
-                      </p>
+                  {!bill.contractAddress && !isApproved && !preApprove.isApproved && (
+                    <details style={{ margin:'12px 0',fontSize:12,color:'var(--mute)' }}>
+                      <summary style={{cursor:'pointer',padding:'6px 0'}}>Optional unlimited USDC approval</summary>
                       <p style={{ fontSize: 11, color: 'var(--mute)', marginBottom: 10, lineHeight: 1.5 }}>
                         Optional unlimited USDC allowance for GoodBurn. Each payment still requires your wallet signature.
                       </p>
                       <button
                         onClick={() => { void preApprove.preApprove() }}
-                        disabled={routing || preApprove.isPending || preApprove.isConfirming}
+                        disabled={locked}
                         style={{
                           width: '100%', background: 'rgba(233,200,128,.15)', border: '1px solid rgba(233,200,128,.4)',
                           color: 'var(--gold)', borderRadius: 12, padding: '10px 0', fontSize: 13, fontWeight: 700,
@@ -353,9 +385,9 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Loader2 size={14} className="animate-spin" /> Confirm in wallet…</span>
                         ) : preApprove.isConfirming ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Loader2 size={14} className="animate-spin" /> Confirming…</span>
-                        ) : 'Set up instant pay'}
+                        ) : 'Approve unlimited USDC'}
                       </button>
-                    </div>
+                    </details>
                   )}
 
                   {(isApproved || preApprove.isApproved) && (
@@ -377,15 +409,15 @@ export function PaySheet({ bill, onClose, onSuccess, initialFunding, initialStoc
 
                   <button
                     onClick={() => { void handlePay() }}
-                    disabled={routing || isPending || isConfirming || !hasEnough}
+                    disabled={locked}
                     className="gb-sheet-btn-primary"
                   >
                     {isPending ? <><Loader2 size={16} className="animate-spin" /> Confirm in wallet…</>
                      : isConfirming ? <><Loader2 size={16} className="animate-spin" /> Confirming…</>
-                     : (isApproved || preApprove.isApproved)
-                       ? <><Zap size={15} strokeWidth={1.75} /> {`Pay $${mode === 'full' ? remDisplay : partialAmt ? parseFloat(partialAmt).toFixed(2) : ''} instantly`}</>
-                       : `Pay ${mode === 'full' ? `$${remDisplay}` : partialAmt ? `$${parseFloat(partialAmt).toFixed(2)}` : ''} USDC`}
+                     : paying ? 'Waiting for approval…'
+                     : `${mode === 'full' ? 'Pay' : 'Contribute'} ${dollars(due)} USDC`}
                   </button>
+                  </>}
 
                 </>
               )}

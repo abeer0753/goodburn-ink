@@ -7,7 +7,7 @@ export function useUSDCBalance(address: `0x${string}` | undefined) {
   const mainnetChainId = INK_MAINNET_ID
   const usdcAddress = USDC_ADDRESS_BY_CHAIN[mainnetChainId]
 
-  const { data, isLoading, refetch } = useReadContract({
+  const { data, isLoading, isError, refetch } = useReadContract({
     address: usdcAddress,
     abi: erc20Abi,
     functionName: 'balanceOf',
@@ -18,5 +18,5 @@ export function useUSDCBalance(address: `0x${string}` | undefined) {
   const raw       = data ?? 0n
   const formatted = formatUnits(raw, USDC_DECIMALS)
   const display   = parseFloat(formatted).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return { raw, formatted, display, isLoading, refetch }
+  return { raw, formatted, display, isLoading, isError, refetch }
 }

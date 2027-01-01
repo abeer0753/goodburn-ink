@@ -1,10 +1,13 @@
 import { defineConfig } from 'vite'
+import { documentation } from './docsPlugin'
+import { statSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
 export default defineConfig(({mode}) => ({
-  plugins: [react(), nodePolyfills()],
+  define: { __DOC_DATE__: JSON.stringify(statSync('src/guides.ts').mtime.toISOString().slice(0,10)) },
+  plugins: [react(), nodePolyfills(), mode !== 'ink-admin' && documentation()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

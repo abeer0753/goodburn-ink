@@ -1,3 +1,4 @@
+import {validateAdminTransition} from './adminTransitions'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
@@ -244,7 +245,8 @@ export function adminUpdateRequestRecord(
   if (!rec) return null
 
   const now = Date.now()
-  if (opts.fulfillmentProof !== undefined) rec.fulfillmentProof = opts.fulfillmentProof.trim() || null
+  if (validateAdminTransition(opts.action, rec, opts.fulfillmentProof)) return null
+  if (opts.action === 'mark_manual_paid') rec.fulfillmentProof = opts.fulfillmentProof!.trim()
   if (opts.adminNote !== undefined) rec.adminNote = opts.adminNote.trim() || null
   rec.verifiedBy = (opts.verifiedBy || 'admin').toLowerCase()
   rec.verifiedAt = now
@@ -259,12 +261,7 @@ export function adminUpdateRequestRecord(
     rec.status = 'Paid'
     if (!rec.paidAt) rec.paidAt = Math.floor(now / 1000)
   } else {
-    // 'verify': verify an open request (or mark paid if donor already paid)
     rec.verificationStatus = 'verified'
-    if (rec.fulfillmentStatus === 'donor_paid_pending_manual') {
-      rec.fulfillmentStatus = 'verified'
-      rec.status = 'Paid'
-    }
   }
 
   rec.updatedAt = now

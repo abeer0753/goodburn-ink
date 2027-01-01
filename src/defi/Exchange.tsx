@@ -1,3 +1,6 @@
+import { InkMark } from '../components/InkBrand'
+import {useBridgeTracking} from './useBridgeTracking'
+import {swapBalanceIssue, swapGasReserve} from './swapLimits'
 import { useEffect, useState, useRef } from 'react'
 import { useAccount, useBalance, useReadContract } from 'wagmi'
 import { erc20Abi, formatUnits } from 'viem'
@@ -14,18 +17,27 @@ export function Exchange({
   stock = stocks[0].symbol,
   needed,
   onBusy,
+  onFunded,
+  initialBuy = true,
+  onBuyChange,
 }: {
   mode: Market
   stock?: string
   needed?: bigint
   onBusy?: (value: boolean) => void
+  onFunded?: (available: bigint) => void
+  initialBuy?: boolean
+  onBuyChange?: (buy: boolean) => void
 }) {
   const { address, connector } = useAccount()
   const { refetch } = useUSDCBalance(address)
   const [other, setOther] = useState(42161)
-  const [reverse, setReverse] = useState(mode === 'xstocks' && needed === undefined)
+  const [reverse, setReverse] = useState(mode === 'xstocks' && needed === undefined && initialBuy)
   const [symbol, setSymbol] = useState(mode === 'xstocks' ? stock : mode === 'bridge' ? 'USDC' : 'ETH')
-  const [input, setInput] = useState('')
+  const embedded = needed !== undefined
+  const [entered, setInput] = useState<string>()
+  const input =
+    entered ?? (mode === 'bridge' && needed && needed > 0n && symbol === 'USDC' ? formatUnits(needed, 6) : '')
   const picker = useRef<HTMLDialogElement>(null)
   const [search, setSearch] = useState('')
   const choices = ['ETH', 'USDC'].filter((t) =>
@@ -40,6 +52,7 @@ export function Exchange({
   const [hash, setHash] = useState('')
   const [ttl, setTtl] = useState(0)
   const bridge = mode === 'bridge'
+  const tracking = useBridgeTracking(bridge ? address : undefined)
   const equity = mode === 'xstocks'
   const from = bridge && !reverse ? other : 57073
   const to = bridge && reverse ? other : 57073
@@ -69,6 +82,15 @@ export function Exchange({
     offer.pair.to === to &&
     offer.pair.buy.address === buy.address &&
     offer.pair.sell.address === sell.address
+  const gasReserve = (mode === 'swap' || bridge) && valid
+    ? swapGasReserve(offer.step.estimate.gasCosts, from)
+    : undefined
+  const transactionValue = (mode === 'swap' || bridge) && valid
+    ? BigInt(offer.step.transactionRequest?.value ?? 0)
+    : 0n
+  const swapIssue = (mode === 'swap' || bridge) && address && valid && ttl
+    ? swapBalanceIssue(amount, balance, gas.data?.value, gasReserve, transactionValue, native)
+    : undefined
   const reset = () => {
     setOffer(undefined)
     setNotice('')
@@ -83,8 +105,8 @@ export function Exchange({
     return () => clearInterval(timer)
   }, [offer])
   async function submit() {
-    if (busy || !amount) return
-    const execute = !!address && !!connector && valid && ttl > 0
+    if (tracking.blocked || busy || !amount || shortage || gasMissing || (swapIssue && gasReserve !== undefined)) return
+    const execute = !!address && !!connector && valid && !swapIssue && ttl > 0 && Date.now() - offer.time < 45000
     setBusy(true)
     onBusy?.(true)
     setHash('')
@@ -92,18 +114,44 @@ export function Exchange({
     try {
       const sdk = await import('./routes')
       if (!execute) {
-        const result = await sdk.quote({ from, to, sell, buy, account, amount })
+        const pair = { from, to, sell, buy, account, amount }
+        const stockBuy = equity && reverse
+        let result: Offer
+        try {
+          result = stockBuy ? await sdk.quoteStockBuy(pair) : await sdk.quote(pair)
+        } catch (error) {
+          setOffer(undefined)
+          setNotice(stockBuy && error instanceof Error && error.message.startsWith('Buy paused.')
+            ? error.message
+            : sdk.quoteFailure(error, pair))
+          return
+        }
         setOffer(result)
-        setTtl(45)
+        setTtl(Math.max(0, 45 - Math.floor((Date.now() - result.time) / 1000)))
         setNotice('')
         return
       }
       if (!connector || !address || offer.pair.account !== address) return
+      if (mode === 'swap' || bridge) {
+        const [freshGas, freshToken] = await Promise.all([gas.refetch(), native ? undefined : token.refetch()])
+        const ethBalance = freshGas.isError ? undefined : freshGas.data?.value
+        const spendBalance = native ? ethBalance : freshToken?.isError ? undefined : freshToken?.data
+        const issue = swapBalanceIssue(amount, spendBalance, ethBalance, gasReserve, transactionValue, native)
+        if (issue) {
+          setNotice(issue)
+          return
+        }
+      }
       await sdk.runRoute(offer, connector, (route) => {
         const processes = route.steps.flatMap((s) => s.execution?.process ?? [])
         const txs = processes.filter((p) => p.txHash && ['SWAP', 'CROSS_CHAIN'].includes(p.type))
         const tx = txs[txs.length - 1]
-        if (tx?.txHash) setHash(tx.txHash)
+        if (bridge) {
+          const source = txs.find(p => p.type === 'CROSS_CHAIN' && (p.chainId === undefined || p.chainId === offer.pair.from))
+          if (source?.txHash) tracking.record({
+            hash: source.txHash, from: offer.pair.from, to: offer.pair.to, tool: offer.step.tool,
+          })
+        } else if (tx?.txHash) setHash(tx.txHash)
         const last = processes[processes.length - 1]
         if (last) setNotice(last.type.replace(/_/g, ' ') + ' · ' + last.status.replace(/_/g, ' '))
       })
@@ -114,7 +162,8 @@ export function Exchange({
       )
       setOffer(undefined)
       setInput('')
-      void refetch()
+      const updated = await refetch()
+      if (embedded && !updated.isError && updated.data !== undefined) onFunded?.(updated.data)
       void gas.refetch()
       if (!native) void token.refetch()
     } catch (err) {
@@ -131,6 +180,10 @@ export function Exchange({
     }
   }
   const cost = offer?.step.estimate.gasCosts?.reduce((sum, g) => sum + Number(g.amountUSD || 0), 0)
+  const minimum = valid ? BigInt(offer.step.estimate.toAmountMin) : 0n
+  const gasMissing = !!address && equity && (gas.data?.value === 0n || (native && amount === balance))
+  const gap = valid && needed && minimum < needed ? needed - minimum : 0n
+  const adjust = gap && minimum && needed ? (amount * needed + minimum - 1n) / minimum : 0n
   return (
     <div className="fin-trade">
       <fieldset disabled={busy}>
@@ -141,8 +194,10 @@ export function Exchange({
                 key={String(b)}
                 aria-pressed={reverse === b}
                 onClick={() => {
+                  if (reverse === b) return
                   reset()
                   setReverse(b)
+                  onBuyChange?.(b)
                   setInput('')
                 }}
               >
@@ -171,12 +226,12 @@ export function Exchange({
         )}
         {bridge && needed === undefined && (
           <div className="df-route" data-busy={busy}>
-            {label(from)}
+            <span>{reverse && <InkMark avatar />}{label(from)}</span>
             <svg viewBox="0 0 140 28" aria-hidden>
               <path d="M1 14 C55 -15 85 43 139 14" />
               <path d="M1 14 C55 43 85 -15 139 14" />
             </svg>
-            {label(to)}
+            <span>{!reverse && <InkMark avatar />}{label(to)}</span>
           </div>
         )}
         {equity && needed !== undefined && (
@@ -196,23 +251,31 @@ export function Exchange({
             </select>
           </label>
         )}
-        {needed !== undefined && needed > 0n && <p>Still needed · {formatUnits(needed, 6)} USDC on Ink</p>}
         <div className="fin-side">
           <div className="fin-row">
-            <span>You pay · {label(from)}</span>
+            <span>
+              {embedded
+                ? equity
+                  ? 'You sell'
+                  : bridge
+                    ? 'You send'
+                    : 'Swap on Ink'
+                : 'You pay · ' + label(from)}
+            </span>
             {address && balance !== undefined && (
               <button
                 type="button"
-                disabled={native}
+                disabled={native || balance === 0n}
                 onClick={() => {
                   reset()
                   setInput(formatUnits(balance, sell.decimals))
                 }}
               >
-                {native ? 'Balance ' : 'Max · '}
+                {native || !balance ? 'Available ' : 'Max · '}
                 {Number(formatUnits(balance, sell.decimals)).toLocaleString('en-US', {
                   maximumFractionDigits: 6,
-                })}
+                })}{' '}
+                {embedded && sell.symbol}
               </button>
             )}
           </div>
@@ -233,7 +296,7 @@ export function Exchange({
                 value={symbol}
                 onChange={(e) => {
                   reset()
-                  setInput('')
+                  setInput(undefined)
                   setSymbol(e.target.value)
                 }}
               >
@@ -275,10 +338,12 @@ export function Exchange({
             <ArrowDownUp size={17} />
           </button>
         )}
-        <div className="fin-side">
-          <small>You receive · {label(to)}</small>
+        <div className={embedded ? 'fund-receive' : 'fin-side'}>
+          <small>{bridge && embedded && <InkMark avatar />}{embedded ? 'To your Ink wallet' : 'You receive · ' + label(to)}</small>
           <div className="fin-row">
-            <output>{valid ? formatUnits(BigInt(offer.step.estimate.toAmount), buy.decimals) : '—'}</output>
+            <output>
+              {valid ? formatUnits(BigInt(offer.step.estimate.toAmount), buy.decimals) : embedded ? '' : '—'}
+            </output>
             <strong>
               <Token symbol={buy.symbol} />
               {buy.symbol}
@@ -362,6 +427,10 @@ export function Exchange({
           <div>
             Minimum {formatUnits(BigInt(offer.step.estimate.toAmountMin), buy.decimals)} {buy.symbol}
           </div>
+          {(mode === 'swap' || bridge) && gasReserve !== undefined && (
+            <div>Network fee reserve {formatUnits(gasReserve, 18)} ETH</div>
+          )}
+          {equity && reverse && <small>A sell quote was available for the minimum received. Availability can change.</small>}
           <div>
             Slippage 0.5% · Gas {cost ? '~$' + cost.toFixed(3) : 'shown in wallet'}
             {offer.step.estimate.executionDuration > 0 &&
@@ -377,31 +446,55 @@ export function Exchange({
               ? 'Recipient ' + formatAddress(offer.pair.account) + ' on ' + label(to)
               : 'Preview only · Connect for a wallet-specific quote.'}
           </div>
-          {needed !== undefined && BigInt(offer.step.estimate.toAmountMin) < needed && (
-            <p>Minimum output may leave a USDC shortfall.</p>
+          {gap > 0n && (
+            <p role="status">
+              You could still need {formatUnits(gap, 6)} USDC after this transfer.
+              {adjust > 0n && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="fund-adjust"
+                  onClick={() => {
+                    reset()
+                    setInput(formatUnits(adjust, sell.decimals))
+                  }}
+                >
+                  Try {formatUnits(adjust, sell.decimals)} {sell.symbol}
+                </button>
+              )}
+            </p>
           )}
         </div>
       )}
-      <button
-        className="fin-action"
-        onClick={submit}
-        disabled={busy || !amount || shortage || gas.data?.value === 0n || (native && amount === balance)}
-      >
+      <button className="fin-action" onClick={submit} disabled={tracking.blocked || busy || !amount || shortage || gasMissing || (!!swapIssue && gasReserve !== undefined)}>
         {busy
           ? 'Working…'
-          : !address
-            ? 'Preview quote'
-            : shortage
-              ? 'Insufficient ' + sell.symbol
-              : gas.data?.value === 0n || (native && amount === balance)
-                ? 'Keep ETH for gas'
-                : valid && ttl
-                  ? 'Confirm ' + (bridge ? 'bridge' : 'swap')
-                  : 'Get quote'}{' '}
+          : embedded && !amount
+            ? 'Enter amount'
+            : !address
+              ? 'Preview quote'
+              : shortage
+                ? 'Insufficient ' + sell.symbol
+                : gasMissing
+                  ? 'ETH needed on ' + label(from)
+                  : swapIssue
+                    ? swapIssue
+                    : valid && ttl
+                    ? 'Confirm ' + (bridge ? 'bridge' : embedded && equity ? 'sale' : 'swap')
+                    : valid
+                      ? 'Refresh quote'
+                      : 'Get quote'}{' '}
         <ArrowUpRight size={17} />
       </button>
       {input && !amount && <small>Enter a positive amount with up to {sell.decimals} decimals.</small>}
       {notice && <p role="status">{notice}</p>}
+      {tracking.transfer && (
+        <div role="status">
+          <p>{tracking.status?.label ?? 'Checking bridge status…'}</p>
+          <a href={networks.find(network => network.id === tracking.transfer?.from)?.blockExplorers.default.url + '/tx/' + tracking.transfer.hash}
+            target="_blank" rel="noreferrer">Bridge source transaction ↗</a>
+        </div>
+      )}
       {hash && (
         <a
           href={networks.find((n) => n.id === from)?.blockExplorers.default.url + '/tx/' + hash}
@@ -411,10 +504,18 @@ export function Exchange({
           Source transaction ↗
         </a>
       )}
-      <p>
-        Routes by LI.FI · Keep ETH for gas on {label(from)}
-        {bridge ? ' and ' + label(to) : ''}. {bridge ? 'Bridges can take several minutes.' : ''}
-      </p>
+      {embedded ? (
+        <p className="fund-guide">
+          {gasMissing ? 'Keep ETH on ' + label(from) + ' for network fees. ' : ''}
+          {bridge ? 'Bridging may take a few minutes. ' : ''}
+          LI.FI adds USDC to your wallet. Confirm the bill separately on Ink.
+        </p>
+      ) : (
+        <p>
+          Routes by LI.FI · Keep ETH for gas on {label(from)}
+          {bridge ? ' and ' + label(to) : ''}. {bridge ? 'Bridges can take several minutes.' : ''}
+        </p>
+      )}
     </div>
   )
 }

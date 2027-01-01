@@ -8,7 +8,7 @@ const draft = {
   txHash: null as string | null,
   fulfillmentStatus: 'awaiting_donor',
   donorTxHash: null as string | null,
-  fundedUsdc: '0',
+  fundedUsdc: '0', amountUsdc: '5',
   verificationStatus: 'pending_review',
 }
 
@@ -21,6 +21,9 @@ test('manual payout requires completed donor payment and evidence', async () => 
   const linked = { ...draft, payoutMode: 'external' as const, onchainBillId: '7', txHash: `0x${'a'.repeat(64)}`, verificationStatus: 'verified' }
   assert.match(validateAdminTransition('mark_manual_paid', linked, 'receipt') ?? '', /donor/i)
   const paid = { ...linked, verificationStatus: 'verified', fulfillmentStatus: 'donor_paid_pending_manual', donorTxHash: `0x${'b'.repeat(64)}`, fundedUsdc: '5' }
+  assert.match(validateAdminTransition('mark_manual_paid', {...paid,fundedUsdc:'4.999999'}, 'receipt') ?? '', /funding/i)
+  assert.match(validateAdminTransition('mark_manual_paid', {...paid,fulfillmentProof:'first'}, 'second') ?? '', /replaced/i)
+  assert.match(validateAdminTransition('verify',draft,'receipt') ?? '', /proof/i)
   assert.match(validateAdminTransition('mark_manual_paid', paid) ?? '', /proof/i)
   assert.equal(validateAdminTransition('mark_manual_paid', paid, 'https://example.com/receipt'), null)
   assert.match(validateAdminTransition('mark_manual_paid', { ...paid, verificationStatus: 'pending_review' }, 'receipt') ?? '', /approved/i)

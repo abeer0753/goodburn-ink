@@ -25,10 +25,12 @@ export function asset(symbol: string, chain: number): Asset {
   return stock
 }
 export function amountRaw(s: string, decimals: number): bigint {
-  if (!/^\d{1,18}(\.\d+)?$/.test(s)) return 0n
-  const [whole, part = ''] = s.split('.')
+  const input = s.trim()
+  if (input.length > 100 || !/^(?:\d+\.?\d*|\.\d+)$/.test(input)) return 0n
+  const [whole, part = ''] = input.split('.')
   if (part.length > decimals) return 0n
-  return BigInt(whole + part.padEnd(decimals, '0'))
+  const amount = BigInt(whole + part.padEnd(decimals, '0'))
+  return amount < 2n ** 256n ? amount : 0n
 }
 export type Market = 'bridge' | 'swap' | 'xstocks'
 export type Pair = { from: number; to: number; sell: Asset; buy: Asset; amount: bigint; account: Address }

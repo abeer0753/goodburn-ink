@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAccount, useBalance, useReadContracts } from 'wagmi'
 import { erc20Abi, formatUnits } from 'viem'
@@ -13,6 +13,7 @@ import {
   Wallet,
   ArrowLeftRight,
   ChartNoAxesCombined,
+  ChevronDown,
   Sparkles,
   LayoutGrid,
 } from 'lucide-react'
@@ -125,6 +126,8 @@ function Market({
 }) {
   const { address } = useAccount()
   const [filter, setFilter] = useState('Explore')
+  const trade = useRef<HTMLElement>(null)
+  const [buying, setBuying] = useState(true)
   const [search, setSearch] = useState('')
   const [saved, save] = useState<string[]>(() => {
     try {
@@ -135,6 +138,13 @@ function Market({
     }
   })
   const active = rows.find((s) => s.symbol === stock)!
+  function watch(symbol: string) {
+    const next = saved.includes(symbol) ? saved.filter((x) => x !== symbol) : [...saved, symbol]
+    save(next)
+    try {
+      localStorage.setItem('gb.ink.watch', JSON.stringify(next))
+    } catch {}
+  }
   const shown = rows.filter(
     (s) =>
       (filter === 'Explore' || (filter === 'Watchlist' ? saved.includes(s.symbol) : !!s.units)) &&
@@ -142,91 +152,119 @@ function Market({
   )
   return (
     <div className="df-market">
-      <section className="fin-card">
+      <section ref={trade} className="fin-card df-detail" aria-label="Trade xStocks">
         <div className="fin-row">
-          <h2>xStocks</h2>
-          <label className="df-search">
-            <Search size={16} />
-            <input
-              aria-label="Search xStocks"
-              placeholder="Search assets"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
+          <h2>Swap xStocks</h2>
+          {address && <small>{qty(active.units)} units held</small>}
         </div>
-        <div className="df-tabs">
-          {['Explore', 'Watchlist', 'Holdings'].map((f) => (
-            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {f}
-            </button>
-          ))}
-        </div>
-        <div className="fin-row">
-          <small>Asset</small>
-          <small>{filter === 'Holdings' ? 'Units' : 'Indicative USD'}</small>
-        </div>
-        <div className="df-scroll">
-          {shown.map((s) => (
-            <div className="df-stock" key={s.symbol} data-selected={s === active}>
-              <button
-                className="df-icon"
-                aria-label={'Watch ' + s.symbol}
-                aria-pressed={saved.includes(s.symbol)}
-                onClick={() => {
-                  const next = saved.includes(s.symbol)
-                    ? saved.filter((x) => x !== s.symbol)
-                    : [...saved, s.symbol]
-                  save(next)
-                  try {
-                    localStorage.setItem('gb.ink.watch', JSON.stringify(next))
-                  } catch {}
-                }}
-              >
-                <Star size={16} fill={saved.includes(s.symbol) ? 'currentColor' : 'none'} />
-              </button>
-              <button
-                disabled={busy}
-                className="df-asset"
-                aria-pressed={s === active}
-                onClick={() => choose(s.symbol)}
-              >
-                <AssetName row={s} />
-                <span>
-                  {filter === 'Holdings' ? qty(s.units) : s.price ? dollars(s.price) : loading ? '…' : '—'}
-                </span>
-              </button>
-            </div>
-          ))}
-        </div>
-        {!shown.length &&
-          (filter === 'Holdings' && !address ? (
-            <p>Connect your wallet at the top right to see your holdings.</p>
-          ) : (
-            <p>
-              {search
-                ? 'No matching assets.'
-                : filter === 'Watchlist'
-                  ? 'Select a star in Explore to save an asset.'
-                  : loading
-                    ? 'Reading balances…'
-                    : rows.some((s) => s.units === undefined)
-                      ? 'Some balances are unavailable.'
-                      : 'No xStocks held on Ink.'}
-            </p>
-          ))}
-        <small>LI.FI prices · Trade quotes may differ.</small>
-      </section>
-      <section className="fin-card df-detail">
-        <div className="fin-row">
+        <div className="df-stock-picker">
           <AssetName row={active} />
-          {address && <small>{qty(active.units)} units</small>}
+          <ChevronDown size={18} />
+          <select
+            aria-label="Choose xStock"
+            disabled={busy}
+            value={stock}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {rows.map((s) => (
+              <option key={s.symbol} value={s.symbol}>
+                {s.symbol} · {s.name}
+              </option>
+            ))}
+          </select>
         </div>
-        <Chart symbol={stock} key={stock} />
-        <Exchange key={'trade' + stock} stock={stock} mode="xstocks" onBusy={setBusy} />
+        <Exchange
+          key={stock}
+          stock={stock}
+          mode="xstocks"
+          onBusy={setBusy}
+          initialBuy={buying}
+          onBuyChange={setBuying}
+        />
         {children}
       </section>
+      <div className="df-analysis">
+        <section className="fin-card df-history" aria-label="Price history">
+          <h2>Price history</h2>
+          <Chart symbol={stock} key={stock} />
+        </section>
+        <section className="fin-card df-directory">
+          <div className="fin-row">
+            <h2>Markets</h2>
+            <label className="df-search">
+              <Search size={16} />
+              <input
+                aria-label="Search xStocks"
+                placeholder="Search assets"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="df-tabs">
+            {['Explore', 'Watchlist', 'Holdings'].map((f) => (
+              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {f}
+              </button>
+            ))}
+          </div>
+          <div className="fin-row">
+            <small>Asset ({shown.length})</small>
+            <small>{filter === 'Holdings' ? 'Units' : 'Indicative USD'}</small>
+          </div>
+          <div className="df-scroll">
+            {shown.map((s) => (
+              <div className="df-stock" key={s.symbol} data-selected={s === active}>
+                <button
+                  className="df-icon"
+                  aria-label={'Watch ' + s.symbol}
+                  aria-pressed={saved.includes(s.symbol)}
+                  onClick={() => watch(s.symbol)}
+                >
+                  <Star size={16} fill={saved.includes(s.symbol) ? 'currentColor' : 'none'} />
+                </button>
+                <button
+                  disabled={busy}
+                  className="df-asset"
+                  aria-pressed={s === active}
+                  onClick={() => {
+                    choose(s.symbol)
+                    trade.current?.scrollIntoView({
+                      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                        ? 'instant'
+                        : 'smooth',
+                      block: 'start',
+                    })
+                  }}
+                >
+                  <AssetName row={s} />
+                  <span>
+                    {filter === 'Holdings' ? qty(s.units) : s.price ? dollars(s.price) : loading ? '…' : '—'}
+                  </span>
+                </button>
+              </div>
+            ))}
+          </div>
+          {!shown.length &&
+            (filter === 'Holdings' && !address ? (
+              <p>Connect your wallet at the top right to see your holdings.</p>
+            ) : (
+              <p>
+                {search
+                  ? 'No matching assets.'
+                  : filter === 'Watchlist'
+                    ? 'Select a star in Explore to save an asset.'
+                    : loading
+                      ? 'Reading balances…'
+                      : rows.some((s) => s.units === undefined)
+                        ? 'Some balances are unavailable.'
+                        : 'No xStocks held on Ink.'}
+              </p>
+            ))}
+          <small>LI.FI prices · Trade quotes may differ.</small>
+        </section>
+      </div>
     </div>
   )
 }
@@ -258,10 +296,6 @@ export function Hub({
       <div className="finance">
         <header>
           <h1>DeFi</h1>
-          <span className="df-network">
-            <i />
-            Ink Mainnet
-          </span>
         </header>
         <nav aria-label="DeFi tools">
           {sections.map(([id, label, Icon]) => (
@@ -308,11 +342,6 @@ export function Hub({
             choose={(symbol) => {
               pendingStock = symbol
               setStock(symbol)
-              const detail = [...document.querySelectorAll<HTMLElement>('.df-detail')].find(
-                (el) => el.offsetWidth,
-              )
-              if (detail && detail.parentElement!.offsetWidth < 740)
-                detail.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }}
           />
         )}
@@ -405,14 +434,6 @@ function Portfolio({
                   <p>Connect your wallet at the top right to see your assets and GoodBurn payments.</p>
                 </>
               )}
-              <div className="df-shortcuts">
-                {sections.slice(1, 4).map(([id, name, Icon]) => (
-                  <button key={id} onClick={() => navigate(id)}>
-                    <Icon size={17} />
-                    {name}
-                  </button>
-                ))}
-              </div>
             </section>
             <section className="fin-card">
               <h2>Assets</h2>

@@ -1,3 +1,4 @@
+import { validateAdminTransition } from './adminTransitions'
 /**
  * GoodBurn backend server
  *
@@ -85,13 +86,15 @@ app.get('/api/ready', (req, res) => {
 // ── Bills ─────────────────────────────────────────────────────────────────────
 app.get('/api/bills', (req, res) => {
   const chainId = req.query.chainId ? Number(req.query.chainId) : 57073
-  res.json(getBills(chainId))
+  const offset=Math.max(0,Number(req.query.offset)||0)
+  res.json(getBills(chainId).slice(offset,offset+100))
 })
 
 // ── Activity / Leaderboard ────────────────────────────────────────────────────
 app.get('/api/activity', (req, res) => {
   const chainId = req.query.chainId ? Number(req.query.chainId) : 57073
-  res.json(getActivity(chainId))
+  const offset=Math.max(0,Number(req.query.offset)||0)
+  res.json(getActivity(chainId).slice(offset,offset+100))
 })
 
 // ── Force refresh ─────────────────────────────────────────────────────────────
@@ -424,7 +427,8 @@ app.post('/api/admin/login', async (req, res) => {
   pendingNonces.delete(nonce)
 
   const norm = address.toLowerCase()
-  if (ADMIN_WALLETS.size > 0 && !ADMIN_WALLETS.has(norm)) {
+  if (!ADMIN_WALLETS.size) { res.status(503).json({error:'Admin wallets not configured'}); return }
+  if (!ADMIN_WALLETS.has(norm)) {
     res.status(403).json({ error: 'Wallet is not in ADMIN_WALLETS allowlist' }); return
   }
 
@@ -453,6 +457,10 @@ app.post('/api/admin/requests/:id/verify', requireAdmin, (req, res) => {
     res.status(400).json({ error: 'Valid action (verify | mark_manual_paid | reject) required' }); return
   }
   const adminId = (req as express.Request & { adminId?: string }).adminId || 'admin'
+  const row=findRequestRecord(req.params.id)
+  if(!row || row.id!==req.params.id){res.status(404).json({error:'Request not found'});return}
+  const conflict=validateAdminTransition(action,row,fulfillmentProof)
+  if(conflict){res.status(409).json({error:conflict});return}
   const updated = adminUpdateRequestRecord(req.params.id, { action, fulfillmentProof, adminNote, verifiedBy: adminId })
   if (!updated) { res.status(404).json({ error: 'Request not found' }); return }
   res.json({ ok: true, request: toPublicRequest(updated) })

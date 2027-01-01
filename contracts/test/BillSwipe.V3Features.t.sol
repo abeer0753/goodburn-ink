@@ -51,6 +51,27 @@ contract GoodBurnV3FeaturesTest is GoodBurnTestBase {
         assertEq(bill.manualFulfillmentProof(id), "https://gofundme.com/receipt/123");
     }
 
+    function test_ProofRequiresFullFundingAndCannotBeReplaced() public {
+        vm.prank(requester1);
+        uint256 id = bill.createBill(100e6, "ipfs://ext", block.timestamp + 7 days, address(0), true);
+        vm.expectRevert(abi.encodeWithSelector(GoodBurn.FundingIncomplete.selector, id));
+        vm.prank(owner);
+        bill.markManualFulfilled(id, "early");
+        vm.prank(payer1);
+        bill.contribute(id, 40e6, "");
+        vm.expectRevert(abi.encodeWithSelector(GoodBurn.FundingIncomplete.selector, id));
+        vm.prank(owner);
+        bill.markManualFulfilled(id, "partial");
+        vm.prank(payer1);
+        bill.contribute(id, 60e6, "");
+        vm.prank(owner);
+        bill.markManualFulfilled(id, "first");
+        vm.expectRevert(abi.encodeWithSelector(GoodBurn.ProofAlreadyRecorded.selector, id));
+        vm.prank(owner);
+        bill.markManualFulfilled(id, "second");
+        assertEq(bill.manualFulfillmentProof(id), "first");
+    }
+
     function test_PayBatch_SingleTransaction() public {
         uint256 id1 = _createBillAs(requester1, 100e6);
         uint256 id2 = _createBillAs(requester2, 200e6);

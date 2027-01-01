@@ -1,4 +1,4 @@
-import { createConfig, EVM, getQuote, convertQuoteToRoute, executeRoute, type RouteExtended } from '@lifi/sdk'
+import { createConfig, EVM, getQuote, getStatus, convertQuoteToRoute, executeRoute, type RouteExtended } from '@lifi/sdk'
 import { createWalletClient, custom, type EIP1193Provider } from 'viem'
 import type { Connector } from 'wagmi'
 import { networks, type Pair } from './assets'
@@ -38,6 +38,30 @@ export async function quote(p: Pair) {
   return { step, time: Date.now(), pair: p }
 }
 export type Offer = Awaited<ReturnType<typeof quote>>
+
+export function quoteFailure(error: unknown, pair: Pair) {
+  const failure = error as {status?: number; cause?: {status?: number}} | null
+  const status = failure?.status ?? failure?.cause?.status
+  if (status === 429) return 'Quote requests are rate limited. Wait a moment before retrying.'
+  if (status === 404) return `No route for ${pair.sell.symbol} → ${pair.buy.symbol} at this amount. Try another amount or token.`
+  return 'Could not verify a quote. Check your connection and try again.'
+}
+
+export async function quoteStockBuy(pair: Pair) {
+  const purchase = await quote(pair)
+  const exit = {
+    ...pair,
+    sell: pair.buy,
+    buy: pair.sell,
+    amount: BigInt(purchase.step.estimate.toAmountMin),
+  }
+  try {
+    await quote(exit)
+  } catch (error) {
+    throw new Error('Buy paused. ' + quoteFailure(error, exit))
+  }
+  return purchase
+}
 let active = false
 export async function runRoute(offer: Offer, connector: Connector, progress: (route: RouteExtended) => void) {
   if (active) throw Error('Another transfer is in progress.')
@@ -73,8 +97,22 @@ export async function runRoute(offer: Offer, connector: Connector, progress: (ro
     })
     if (!result.steps.every((step) => step.execution?.status === 'DONE'))
       throw Error('Check your wallet for the transfer status.')
+    if (p.from !== p.to && result.steps.some(step => step.execution?.process.some(
+      process => process.type === 'RECEIVING_CHAIN' &&
+        (process.substatus === 'PARTIAL' || process.substatus === 'REFUNDED'),
+    ))) throw Error('Bridge did not deliver the full quoted amount.')
     if (p.to === 57073 && p.from !== p.to) await client.switchChain({ id: p.to }).catch(() => {})
   } finally {
     active = false
   }
+}
+
+export async function bridgeStatus(txHash:string,fromChain:number,toChain:number,bridge:string,signal:AbortSignal){
+  const result=await getStatus({txHash,fromChain,toChain,bridge},{signal})
+  if(result.status==='DONE'){
+    const substatus='substatus' in result?result.substatus:undefined
+    return {done:true,label:substatus==='REFUNDED'?'Bridge refunded':substatus==='PARTIAL'?'Bridge partially completed. Check received funds.':'Bridge delivered'}
+  }
+  if(result.status==='FAILED')return {done:true,label:'Bridge failed. Check source transaction and funds.'}
+  return {done:false,label:'Bridge pending. Waiting for destination confirmation.'}
 }

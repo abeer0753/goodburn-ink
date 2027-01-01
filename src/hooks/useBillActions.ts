@@ -1,3 +1,4 @@
+import { EXTERNAL_TREASURY } from '../../server/externalPublish'
 import { useWriteContract, useWaitForTransactionReceipt, useAccount, useSwitchChain, useReadContract, usePublicClient } from 'wagmi'
 import { parseUnits, erc20Abi, maxUint256 } from 'viem'
 import { useState } from 'react'
@@ -49,6 +50,24 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
     }
   }
 
+  async function checkSettlement(id:bigint, amount:bigint, full:boolean) {
+    if (!publicClient || !address) throw Error('Connect your Ink wallet first.')
+    const block = await publicClient.getBlock()
+    const params = { address:contractAddress, abi:GOODBURN_ABI, blockNumber:block.number, args:[id] } as const
+    const bill = await publicClient.readContract({...params,functionName:'getBill'}) as {
+      funded:bigint;amount:bigint;status:number;deadline:bigint;payoutAddress:string
+    }
+    const remaining=bill.amount-bill.funded
+    if (bill.status!==0 || bill.deadline<block.timestamp || amount<=0n || amount>remaining || (full && amount!==remaining))
+      throw Error('Bill changed or expired. Refresh before paying.')
+    if (bill.payoutAddress.toLowerCase()===address.toLowerCase()) throw Error('You cannot pay your own payout wallet.')
+    if (await publicClient.readContract({...params,functionName:'isExternalBill'})) {
+      const treasury=await publicClient.readContract({address:contractAddress,abi:GOODBURN_ABI,functionName:'manualTreasury',blockNumber:block.number}) as string
+      if (treasury.toLowerCase()!==EXTERNAL_TREASURY.toLowerCase() || bill.payoutAddress.toLowerCase()!==treasury.toLowerCase())
+        throw Error('External payout destination could not be verified.')
+    }
+  }
+
   async function approveIfNeeded(amountRaw: bigint) {
     if (!isMainnetReady()) throw new Error('GoodBurn Ink Mainnet contract is not configured')
     if (allowance && allowance >= amountRaw) return
@@ -73,7 +92,7 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
   async function payBill(billId: bigint, amountUSDC: string, txNote: string) {
     await ensureMainnet()
     const amountRaw = parseUnits(amountUSDC, USDC_DECIMALS)
-    // Only approve if current allowance is insufficient
+    await checkSettlement(billId,amountRaw,true)
     await approveIfNeeded(amountRaw)
     await pay.writeContractAsync({
       account: address,
@@ -88,6 +107,7 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
   async function contribute(billId: bigint, amountUSDC: string, txNote: string) {
     await ensureMainnet()
     const amountRaw = parseUnits(amountUSDC, USDC_DECIMALS)
+    await checkSettlement(billId,amountRaw,false)
     await approveIfNeeded(amountRaw)
     await pay.writeContractAsync({
       account: address,
@@ -106,6 +126,8 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
   ) {
     if (items.length === 0) return
     await ensureMainnet()
+    if (items.length>20 || new Set(items.map(i=>i.billId)).size!==items.length) throw Error('Choose up to 20 distinct bills.')
+    await Promise.all(items.map(i=>checkSettlement(i.billId,i.remainingRaw,true)))
     const totalRaw = items.reduce((sum, item) => sum + item.remainingRaw, 0n)
     await approveIfNeeded(totalRaw)
     await pay.writeContractAsync({
@@ -126,6 +148,8 @@ export function usePayBill(targetContractAddress?: `0x${string}`) {
   ) {
     if (items.length === 0) return
     await ensureMainnet()
+    if (items.length>20 || new Set(items.map(i=>i.billId)).size!==items.length) throw Error('Choose up to 20 distinct bills.')
+    await Promise.all(items.map(i=>checkSettlement(i.billId,i.remainingRaw,true)))
     await pay.writeContractAsync({
       chainId: mainnetChainId,
       address: contractAddress,

@@ -1,3 +1,4 @@
+import { InkMark } from './components/InkBrand'
 import { GoodBurnLogo } from './components/GoodBurnLogo'
 import { AppearanceToggle, useAppearance } from './components/AppearanceSelect'
 import CinematicThemeSwitcher from './components/ui/cinematic-theme-switcher'
@@ -47,7 +48,8 @@ void txUrl; void addressUrl; void getGoodBurnAddress
 function NetworkPill() {
   return (
     <div
-      className="hidden sm:inline-flex"
+      className="inline-flex"
+      aria-label="Ink Mainnet"
       style={{
         alignItems: 'center', gap: 6,
         background: 'var(--s1)', border: '1px solid var(--line)',
@@ -55,7 +57,7 @@ function NetworkPill() {
       }}
     >
       <span style={{ font: '600 12px var(--sans)', color: 'var(--ink2)' }}>
-        Ink Mainnet
+        <InkMark /><span className="hidden sm:inline">Ink Mainnet</span>
       </span>
     </div>
   )
@@ -227,14 +229,14 @@ export default function App() {
                 ...btn,
                 background: 'var(--primary)',
                 color: 'var(--on-primary)',
-                border: '1px solid rgba(255,255,255,0.2)',
+                border: '1px solid transparent',
+                minHeight: 44,
                 padding: '8px 13px',
                 borderRadius: 12,
                 fontWeight: 700,
                 fontSize: 12.5,
                 whiteSpace: 'nowrap',
                 cursor: 'pointer',
-                boxShadow: '0 4px 14px rgba(212,175,55,0.25)',
               }}
             >
               {isConnecting ? 'Connecting…' : 'Connect Wallet'}
@@ -355,7 +357,7 @@ export default function App() {
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--mute)' }}>Network</span>
                         {isMainnet ? (
-                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)' }}>Ink Mainnet</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)' }}><InkMark />Ink Mainnet</span>
                         ) : (
                           <button
                             type="button"
@@ -399,6 +401,7 @@ export default function App() {
 
   const mainContent = (
     <div key={tab} style={{ minHeight: '60vh', width: '100%' }}>
+      {syncing && ['leaderboard','donations','defi'].includes(tab) && <p role="status" style={{color:'var(--mute)',fontSize:13}}>Syncing Ink history. Totals may be incomplete.</p>}
       <Suspense fallback={<div style={{ padding: 32, textAlign: 'center', color: 'var(--mute)', fontSize: 13 }}>Loading…</div>}>
       {tab === 'home' && (
         <ErrorBoundary fallbackTitle="Overview Error">
@@ -648,7 +651,7 @@ export default function App() {
             <NetworkPill />
           </div>
           {tab === 'home' && userRole === 'requester' && (
-            <span className="requester-home-network">Ink Mainnet</span>
+            <span className="requester-home-network"><InkMark />Ink Mainnet</span>
           )}
 
           {tab === 'home' && (

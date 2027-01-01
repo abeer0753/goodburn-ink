@@ -1,9 +1,11 @@
+import { InkMark } from '../components/InkBrand'
 import { GoodBurnLogo } from './GoodBurnLogo'
 import type { ReactNode } from 'react'
 import './goodburn-discover.css'
 import { DiscoverCrowd } from './ui/DiscoverCrowd'
 import {
   ArrowLeftRight,
+  BookOpen,
   Bot,
   ChevronsUpDown,
   Compass,
@@ -13,9 +15,7 @@ import {
   Receipt,
   Trophy,
   User,
-  Wallet,
 } from 'lucide-react'
-import { useUSDCBalance } from '../hooks/useUSDCBalance'
 import { INK_MAINNET_CHAIN_ID } from '../config'
 import { DocsDropdown } from './DocsDropdown'
 import type { Tab } from '../types'
@@ -51,7 +51,6 @@ export function DesktopShell({
   currentTab,
   onSelectTab,
   billsOpenCount,
-  address,
   isConnected,
   isWrongChain,
   onSwitchChain,
@@ -61,19 +60,17 @@ export function DesktopShell({
   discoverCelebrationPaused,
   children,
 }: DesktopShellProps) {
-  const { display: usdcDisplay } = useUSDCBalance(address)
   const isMainnet = !isWrongChain
 
 
 
-  const finance = ['defi','swap','bridge','xstocks','agent'].includes(currentTab)
   const donorNav: NavItem[] = [
     { id: 'swipe',       label: 'Discover',        icon: Layers },
     { id: 'explore',     label: 'Explore',         icon: Compass },
     { id: 'donations',   label: 'Donations',       icon: Receipt, badge: billsOpenCount > 0 ? billsOpenCount : undefined },
     { id: 'leaderboard', label: 'Benefactors',     icon: Trophy },
     { id: 'defi', label: 'DeFi', icon: ArrowLeftRight },
-    ...(!finance ? [{ id: 'agent' as Tab, label: 'Billionaire Agent', icon: Bot }] : []),
+    { id: 'agent', label: 'Billionaire Agent', icon: Bot },
 
   ]
 
@@ -84,7 +81,7 @@ export function DesktopShell({
 
   return (
     <div
-      className={'hidden lg:grid min-h-dvh'+(finance?' df-shell':'')}
+      className="hidden lg:grid min-h-dvh"
       style={{
         gridTemplateColumns: role === 'requester' ? 'minmax(0, 1fr)' : '234px minmax(0, 1fr)',
         background: 'var(--bg)',
@@ -128,15 +125,6 @@ export function DesktopShell({
         {/* Primary Sidebar Nav */}
         <nav className="flex flex-col gap-1.5 flex-1">
           {donorNav.map(item => {
-            if (finance && item.id==='defi') return (
-              <div key="defi" className="df-subnav">
-                <span>DeFi</span>
-                {(['defi','swap','bridge','xstocks','agent'] as const).map((id,i)=>
-                  <button key={id} aria-current={id===currentTab?'page':undefined} onClick={()=>onSelectTab(id)}>
-                    {['Overview','Swap','Bridge','xStocks','Agent'][i]}
-                  </button>)}
-              </div>
-            )
             const Icon = item.icon
             const active = currentTab === item.id || (item.id==='defi' && ['bridge','swap','xstocks'].includes(currentTab))
             return (
@@ -186,6 +174,12 @@ export function DesktopShell({
               </button>
             )
           })}
+          <div className="sidebar-tools">
+            <a href="/docs"><BookOpen size={18} strokeWidth={1.9} />Docs</a>
+            <button type="button" aria-haspopup="dialog" onClick={onOpenProfile}>
+              <User size={18} strokeWidth={1.9} />Profile
+            </button>
+          </div>
         </nav>
 
         {/* Sidebar Bottom: Role Switch & Mode Card */}
@@ -288,7 +282,7 @@ export function DesktopShell({
                 <GoodBurnLogo />
               </button>
             )}
-            {!isConnected && <span>Ink Mainnet</span>}
+            {!isConnected && <span><InkMark />Ink Mainnet</span>}
 
             {isConnected && (
               <button
@@ -305,7 +299,7 @@ export function DesktopShell({
                   cursor: isMainnet ? 'default' : 'pointer',
                 }}
               >
-                {isMainnet ? 'Ink Mainnet' : 'Switch to Ink Mainnet'}
+                <InkMark />{isMainnet ? 'Ink Mainnet' : 'Switch to Ink Mainnet'}
               </button>
             )}
           </div>
@@ -317,34 +311,12 @@ export function DesktopShell({
                 <ArrowLeftRight size={16}/> DeFi
               </button>
             )}
-            <DocsDropdown />
-            {role === 'donor' && (
-              <button
-                type="button"
-                onClick={() => onSelectTab('donations')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  background: 'var(--surface)',
-                  border: '1px solid var(--border-strong)',
-                  boxShadow: 'var(--shadow-sm)',
-                  borderRadius: 99,
-                  padding: '7px 14px',
-                  fontSize: 13,
-                  fontWeight: 700,
-                  fontVariantNumeric: 'tabular-nums',
-                  color: 'var(--ink)',
-                  cursor: 'pointer',
-                }}
-              >
-                <Wallet size={15} color="var(--primary)" />
-                <span>{address ? `${usdcDisplay} USDC` : 'Wallet'}</span>
+            {role === 'requester' && <>
+              <DocsDropdown />
+              <button type="button" aria-label="Profile" aria-haspopup="dialog" onClick={onOpenProfile} className="profile-trigger">
+                <User size={17}/><span>Profile</span>
               </button>
-            )}
-            <button type="button" aria-label="Profile" aria-haspopup="dialog" onClick={onOpenProfile} className="profile-trigger">
-              <User size={17}/><span>Profile</span>
-            </button>
+            </>}
             {accountMenu}
           </div>
         </header>
