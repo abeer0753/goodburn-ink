@@ -73,7 +73,9 @@ function usePortfolio() {
     },
   })
   const assets = [...tokens, eth].map((s, i) => {
-    const raw = s === eth ? gas.data?.value : (balances.data?.[i]?.result as bigint | undefined)
+    const raw = s === eth
+      ? (gas.isError ? undefined : gas.data?.value)
+      : (balances.isError ? undefined : balances.data?.[i]?.result as bigint | undefined)
     const units = address && raw !== undefined ? Number(formatUnits(raw, s.decimals)) : undefined
     const usd = prices.data?.[s.address.toLowerCase()]
     const listing = registry.listing(s.symbol)
@@ -206,7 +208,8 @@ function Market({
       </section>
       <div className="df-analysis">
         <section className="fin-card df-history" aria-label="Price history">
-          <h2>Price history</h2>
+          <h2>Kraken trade history</h2>
+          <small>Trade prices can differ from the reference price and your Ink swap quote.</small>
           <Chart symbol={stock} key={stock} />
         </section>
         <section className="fin-card df-directory">
@@ -262,7 +265,7 @@ function Market({
                 >
                   <AssetName row={s} />
                   <span>
-                    {filter === 'Holdings' ? qty(s.units) : registry.pause(s.symbol) ? 'Paused' : s.price ? dollars(s.price) + ' · ' + s.source : loading ? '…' : '—'}
+                    {filter === 'Holdings' ? qty(s.units) : !registry.listing(s.symbol) ? registry.query.isLoading ? 'Checking…' : 'Unverified' : registry.pause(s.symbol) ? 'Paused' : s.price ? dollars(s.price) + ' · ' + s.source : loading ? '…' : '—'}
                   </span>
                 </button>
               </div>

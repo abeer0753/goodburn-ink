@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { parseListing, referenceUSD, xstocksMarket } from './xstocks'
+import { parseListing, pinnedRegistry, referenceUSD, xstocksMarket } from './xstocks'
 import stocks from '../src/defi/stocks.json'
 
 const deployment = {network:'Ink',chainId:57073,address:stocks[0].address}
@@ -24,6 +24,14 @@ async function test() {
       const page=Number(url.searchParams.get('page'))
       return Response.json({nodes:page===0?[entry]:[],page:{currentPage:page,hasNextPage:false}})
     }
+    const pagedFetch = globalThis.fetch
+    globalThis.fetch = async input => {
+      if (String(input).endsWith('/NVDAx')) return Response.json(entry)
+      if (String(input).endsWith('/' + stocks[1].symbol)) return Response.json({...entry,symbol:stocks[1].symbol})
+      throw Error('Upstream timeout')
+    }
+    assert.deepEqual((await pinnedRegistry()).map(row=>row.symbol), ['NVDAx'])
+    globalThis.fetch = pagedFetch
     const [result]=await Promise.all([xstocksMarket(),xstocksMarket()])
     assert.equal(result.status,200)
     assert.ok('rows' in result.data)

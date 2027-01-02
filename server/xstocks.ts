@@ -26,7 +26,8 @@ export function referenceUSD(value:unknown) {
 async function registry() {
   const entries = new Map<string, Listing>()
   const conflicts = new Set<string>()
-  for(let page=0;page<24;page+=4) {
+  // Leave room for contract-specific lookups and quotes on a Worker cache miss.
+  for(let page=0;page<16;page+=4) {
     const pages = await Promise.all([0,1,2,3].map(async offset=>{
       const index=page+offset
       const data=await read('?network=Ink&pageSize=100&page='+index) as Page
@@ -47,12 +48,29 @@ async function registry() {
   throw Error('Incomplete registry')
 }
 
-let directory: {rows:Listing[]; until:number} | undefined
+export async function pinnedRegistry() {
+  const rows: Listing[] = []
+  for (let i = 0; i < stocks.length; i += 5) {
+    await Promise.all(stocks.slice(i, i + 5).map(async stock => {
+      try {
+        const row = parseListing(await read('/' + stock.symbol) as Asset)
+        if (row?.symbol === stock.symbol && row.address === stock.address.toLowerCase()) rows.push(row)
+      } catch {
+        // A missing listing stays untradeable without blocking the other assets.
+      }
+    }))
+  }
+  return rows.sort((a,b) => a.symbol.localeCompare(b.symbol))
+}
+
+let directory: {rows:Listing[]; until:number; partial:boolean} | undefined
 async function refresh() {
   if(!directory || directory.until<=Date.now()) {
-    const rows=await registry()
+    let rows = await registry().catch(() => [])
+    const partial = !rows.length
+    if (partial) rows = await pinnedRegistry()
     if(!rows.length) throw Error('Empty registry')
-    directory={rows,until:Date.now()+300000}
+    directory={rows,partial,until:Date.now()+(partial ? 60000 : 300000)}
   }
   const rows=directory.rows.map(row=>({...row}))
   const tracked=rows.filter(row=>stocks.some(s=>s.symbol===row.symbol && s.address.toLowerCase()===row.address))
@@ -64,7 +82,7 @@ async function refresh() {
       } catch { /* A price outage should not discard the registry. */ }
     }))
   }
-  return {rows,checkedAt:Date.now()}
+  return {rows,partial:directory.partial,checkedAt:Date.now()}
 }
 
 let cached:Awaited<ReturnType<typeof refresh>> | undefined
