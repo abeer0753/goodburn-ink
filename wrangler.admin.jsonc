@@ -4,6 +4,7 @@
   "main": "workers/admin.ts",
   "compatibility_date": "2026-11-28",
   "workers_dev": true,
+  "routes": [{ "pattern": "admin.goodburn.online/*", "zone_name": "goodburn.online" }],
   "preview_urls": false,
   "assets": {
     "directory": "./scratch/admin-dist",
@@ -12,7 +13,7 @@
     "run_worker_first": true
   },
   "vars": {
-    "ADMIN_HOST": "goodburn-ink-admin.goodburn-app.workers.dev",
+    "ADMIN_HOST": "admin.goodburn.online",
     "ACCESS_ISSUER": "https://ancient-wind-acc4.cloudflareaccess.com",
     "ACCESS_AUD": "c1717b006038d012426e277314e2b6fc046608496749631e5777a9fa389c4bda",
     "INK_MAINNET_RPC": "https://rpc-gel.inkonchain.com",

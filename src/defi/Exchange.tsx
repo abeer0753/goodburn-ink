@@ -1,16 +1,25 @@
+import { SwapSummary } from './SwapSummary'
+import { BridgeNetwork } from './BridgeNetwork'
+import { useStockRegistry } from './useStockRegistry'
 import { InkMark } from '../components/InkBrand'
 import {useBridgeTracking} from './useBridgeTracking'
 import {swapBalanceIssue, swapGasReserve} from './swapLimits'
 import { useEffect, useState, useRef } from 'react'
 import { useAccount, useBalance, useReadContract } from 'wagmi'
 import { erc20Abi, formatUnits } from 'viem'
-import { ArrowDownUp, ArrowUpRight, ChevronDown, X } from 'lucide-react'
+import { ArrowLeftRight, ArrowDownUp, ArrowUpRight, ChevronDown, X } from 'lucide-react'
 import { asset, amountRaw, networks, stocks, type Market } from './assets'
-import type { Offer } from './routes'
+import { bridgeQuote, bridgeSymbols, chainLabel, gasSymbol, type BridgeOffer as Offer } from './bridge'
+import { sendCircle } from './cctp'
+import { zeroAddress } from 'viem'
 import { addressUrl, formatAddress } from '../contract'
 import { useUSDCBalance } from '../hooks/useUSDCBalance'
 import './finance.css'
 import { Token } from './Token'
+
+function quoteSecondsLeft(time: number) {
+  return Math.max(0, 45 - Math.floor((Date.now() - time) / 1000))
+}
 
 export function Exchange({
   mode,
@@ -54,12 +63,14 @@ export function Exchange({
   const bridge = mode === 'bridge'
   const tracking = useBridgeTracking(bridge ? address : undefined)
   const equity = mode === 'xstocks'
+  const registry = useStockRegistry(equity)
+  const pause = equity && registry.pause(symbol)
   const from = bridge && !reverse ? other : 57073
   const to = bridge && reverse ? other : 57073
   const sell = asset(reverse ? 'USDC' : symbol, from)
   const buy = asset(reverse ? symbol : 'USDC', to)
   const amount = amountRaw(input, sell.decimals)
-  const native = sell.symbol === 'ETH'
+  const native = sell.address === zeroAddress
   const gas = useBalance({ address, chainId: from, query: { enabled: !!address, refetchInterval: 15000 } })
   const token = useReadContract({
     address: sell.address,
@@ -71,7 +82,7 @@ export function Exchange({
   })
   const balance = native ? gas.data?.value : token.data
   const shortage = balance !== undefined && amount > balance
-  const label = (id: number) => networks.find((n) => n.id === id)?.name
+  const label = chainLabel
   // Anonymous quotes are indicative only. Connecting invalidates them.
   const account = address ?? '0x0000000000000000000000000000000000000001'
   const valid =
@@ -83,13 +94,16 @@ export function Exchange({
     offer.pair.buy.address === buy.address &&
     offer.pair.sell.address === sell.address
   const gasReserve = (mode === 'swap' || bridge) && valid
-    ? swapGasReserve(offer.step.estimate.gasCosts, from)
+    ? "circle" in offer ? offer.reserve : swapGasReserve(offer.step.estimate.gasCosts, from)
     : undefined
   const transactionValue = (mode === 'swap' || bridge) && valid
-    ? BigInt(offer.step.transactionRequest?.value ?? 0)
+    ? (from === 5042 ? amount * 10n ** 12n : 0n) +
+      ('circle' in offer ? 0n : BigInt(offer.step.transactionRequest?.value ?? 0))
     : 0n
+  const balanceIssue = (spend:bigint|undefined, gasBalance:bigint|undefined) =>
+    swapBalanceIssue(amount, spend, gasBalance, gasReserve, transactionValue, native)?.replace('ETH',gasSymbol(from))
   const swapIssue = (mode === 'swap' || bridge) && address && valid && ttl
-    ? swapBalanceIssue(amount, balance, gas.data?.value, gasReserve, transactionValue, native)
+    ? balanceIssue(balance,gas.data?.value)
     : undefined
   const reset = () => {
     setOffer(undefined)
@@ -99,35 +113,40 @@ export function Exchange({
   useEffect(() => {
     if (!offer) return
     const timer = setInterval(
-      () => setTtl(Math.max(0, 45 - Math.floor((Date.now() - offer.time) / 1000))),
+      () => setTtl(quoteSecondsLeft(offer.time)),
       1000,
     )
     return () => clearInterval(timer)
   }, [offer])
   async function submit() {
-    if (tracking.blocked || busy || !amount || shortage || gasMissing || (swapIssue && gasReserve !== undefined)) return
-    const execute = !!address && !!connector && valid && !swapIssue && ttl > 0 && Date.now() - offer.time < 45000
+    if (pause || tracking.blocked || busy || !amount || shortage || gasMissing || (swapIssue && gasReserve !== undefined)) return
+    const execute = !!address && !!connector && valid && !swapIssue && ttl > 0 && quoteSecondsLeft(offer.time) > 0
     setBusy(true)
     onBusy?.(true)
     setHash('')
     setNotice(execute ? 'Review the network and amount in your wallet.' : 'Looking for a route…')
     try {
-      const sdk = await import('./routes')
+
       if (!execute) {
         const pair = { from, to, sell, buy, account, amount }
-        const stockBuy = equity && reverse
         let result: Offer
         try {
-          result = stockBuy ? await sdk.quoteStockBuy(pair) : await sdk.quote(pair)
+          if (bridge) {
+            result = await bridgeQuote(pair, async p => (await import('./routes')).quote(p))
+          } else {
+            const sdk = await import('./routes')
+            result = equity ? await sdk.quoteStock(pair) : await sdk.quote(pair)
+          }
         } catch (error) {
           setOffer(undefined)
-          setNotice(stockBuy && error instanceof Error && error.message.startsWith('Buy paused.')
+          const sdk = await import('./routes')
+          setNotice(bridge && error instanceof Error && /^(Bridge costs|Cannot verify a fair)/.test(error.message) ? error.message : equity && error instanceof Error && error.message.startsWith('Trading paused.')
             ? error.message
             : sdk.quoteFailure(error, pair))
           return
         }
         setOffer(result)
-        setTtl(Math.max(0, 45 - Math.floor((Date.now() - result.time) / 1000)))
+        setTtl(quoteSecondsLeft(result.time))
         setNotice('')
         return
       }
@@ -136,12 +155,20 @@ export function Exchange({
         const [freshGas, freshToken] = await Promise.all([gas.refetch(), native ? undefined : token.refetch()])
         const ethBalance = freshGas.isError ? undefined : freshGas.data?.value
         const spendBalance = native ? ethBalance : freshToken?.isError ? undefined : freshToken?.data
-        const issue = swapBalanceIssue(amount, spendBalance, ethBalance, gasReserve, transactionValue, native)
+        const issue = balanceIssue(spendBalance,ethBalance)
         if (issue) {
           setNotice(issue)
           return
         }
       }
+      if ('circle' in offer) {
+        const tx = await sendCircle(offer,connector,setNotice)
+        tracking.record({hash:tx,from,to,tool:'circle-forward'})
+        reset()
+        setInput('')
+        return
+      }
+      const sdk = await import('./routes')
       await sdk.runRoute(offer, connector, (route) => {
         const processes = route.steps.flatMap((s) => s.execution?.process ?? [])
         const txs = processes.filter((p) => p.txHash && ['SWAP', 'CROSS_CHAIN'].includes(p.type))
@@ -179,13 +206,25 @@ export function Exchange({
       onBusy?.(false)
     }
   }
-  const cost = offer?.step.estimate.gasCosts?.reduce((sum, g) => sum + Number(g.amountUSD || 0), 0)
+  const cost = offer && !("circle" in offer) && offer.step.estimate.gasCosts?.reduce((sum, g) => sum + Number(g.amountUSD || 0), 0)
   const minimum = valid ? BigInt(offer.step.estimate.toAmountMin) : 0n
+  const fundedCallback = useRef(onFunded)
+  useEffect(() => { fundedCallback.current = onFunded }, [onFunded])
+  const destination = tracking.transfer?.to
+  const delivered = tracking.status?.label === 'USDC delivered by Circle.' && tracking.transfer?.tool==='circle-forward'
+  useEffect(()=>{
+    if (!delivered || !embedded || !address || destination!==57073) return
+    let current=true
+    void refetch().then(result=>{
+      if(current && !result.isError && result.data!==undefined) fundedCallback.current?.(result.data)
+    })
+    return ()=>{current=false}
+  },[delivered,embedded,address,tracking.transfer?.hash,destination,refetch])
   const gasMissing = !!address && equity && (gas.data?.value === 0n || (native && amount === balance))
   const gap = valid && needed && minimum < needed ? needed - minimum : 0n
   const adjust = gap && minimum && needed ? (amount * needed + minimum - 1n) / minimum : 0n
   return (
-    <div className="fin-trade">
+    <div className={bridge ? "fin-trade ink-bridge" : "fin-trade"}>
       <fieldset disabled={busy}>
         {equity && needed === undefined && (
           <div className="df-tabs">
@@ -207,31 +246,24 @@ export function Exchange({
           </div>
         )}
         {bridge && (
-          <label className="fin-row">
-            {reverse ? 'To' : 'From'}
-            <select
-              value={other}
-              onChange={(e) => {
+          <div className="bridge-path">
+            <BridgeNetwork id={other} reverse={reverse} choose={next=>{
+              reset()
+              setOther(next)
+              setSymbol(bridgeSymbols(next)[0])
+              setInput(undefined)
+            }}/>
+            {embedded ? <span aria-hidden>→</span> : (
+              <button type="button" aria-label="Reverse direction" onClick={()=>{
                 reset()
-                setOther(+e.target.value)
-              }}
-            >
-              {networks.slice(1).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {bridge && needed === undefined && (
-          <div className="df-route" data-busy={busy}>
-            <span>{reverse && <InkMark avatar />}{label(from)}</span>
-            <svg viewBox="0 0 140 28" aria-hidden>
-              <path d="M1 14 C55 -15 85 43 139 14" />
-              <path d="M1 14 C55 43 85 -15 139 14" />
-            </svg>
-            <span>{!reverse && <InkMark avatar />}{label(to)}</span>
+                setInput('')
+                setReverse(!reverse)
+              }}><ArrowLeftRight size={17}/></button>
+            )}
+            <div style={{order:reverse?0:2}}>
+              <small>{reverse?'From':'To'}</small>
+              <strong><InkMark avatar />Ink</strong>
+            </div>
           </div>
         )}
         {equity && needed !== undefined && (
@@ -246,7 +278,9 @@ export function Exchange({
               }}
             >
               {stocks.map((s) => (
-                <option key={s.address}>{s.symbol}</option>
+                <option key={s.address} value={s.symbol} disabled={!!registry.pause(s.symbol)}>
+                  {s.symbol}{registry.pause(s.symbol) ? ' · Paused' : ''}
+                </option>
               ))}
             </select>
           </label>
@@ -260,18 +294,18 @@ export function Exchange({
                   : bridge
                     ? 'You send'
                     : 'Swap on Ink'
-                : 'You pay · ' + label(from)}
+                : bridge ? 'You send' : 'You pay · ' + label(from)}
             </span>
             {address && balance !== undefined && (
               <button
                 type="button"
-                disabled={native || balance === 0n}
+                disabled={native || from===5042 || balance === 0n}
                 onClick={() => {
                   reset()
                   setInput(formatUnits(balance, sell.decimals))
                 }}
               >
-                {native || !balance ? 'Available ' : 'Max · '}
+                {native || from===5042 || !balance ? 'Available ' : 'Max · '}
                 {Number(formatUnits(balance, sell.decimals)).toLocaleString('en-US', {
                   maximumFractionDigits: 6,
                 })}{' '}
@@ -290,7 +324,7 @@ export function Exchange({
                 setInput(e.target.value)
               }}
             />
-            {bridge && !reverse ? (
+            {bridge && !reverse && bridgeSymbols(other).length>1 ? (
               <select
                 aria-label="Send token"
                 value={symbol}
@@ -300,8 +334,7 @@ export function Exchange({
                   setSymbol(e.target.value)
                 }}
               >
-                <option>USDC</option>
-                <option>ETH</option>
+                {bridgeSymbols(other).map(t=><option key={t}>{t}</option>)}
               </select>
             ) : canPick ? (
               <button
@@ -325,7 +358,7 @@ export function Exchange({
             )}
           </div>
         </div>
-        {needed === undefined && !equity && (
+        {needed === undefined && !equity && !bridge && (
           <button
             className="fin-flip"
             aria-label="Reverse direction"
@@ -339,15 +372,19 @@ export function Exchange({
           </button>
         )}
         <div className={embedded ? 'fund-receive' : 'fin-side'}>
-          <small>{bridge && embedded && <InkMark avatar />}{embedded ? 'To your Ink wallet' : 'You receive · ' + label(to)}</small>
+          <small>{bridge?'Minimum received':embedded ? 'To your Ink wallet' : 'You receive · ' + label(to)}</small>
           <div className="fin-row">
             <output>
-              {valid ? formatUnits(BigInt(offer.step.estimate.toAmount), buy.decimals) : embedded ? '' : '—'}
+              {valid ? formatUnits(bridge ? minimum : BigInt(offer.step.estimate.toAmount), buy.decimals) : embedded ? '' : '—'}
             </output>
-            <strong>
+            {bridge && reverse && bridgeSymbols(other).length>1 ? (
+              <select aria-label="Receive token" value={symbol} onChange={e=>{reset();setSymbol(e.target.value)}}>
+                {bridgeSymbols(other).map(t=><option key={t}>{t}</option>)}
+              </select>
+            ) : <strong>
               <Token symbol={buy.symbol} />
               {buy.symbol}
-            </strong>
+            </strong>}
           </div>
         </div>
       </fieldset>
@@ -395,7 +432,7 @@ export function Exchange({
           <a href={addressUrl(asset(symbol, 57073).address)} target="_blank" rel="noreferrer">
             {symbol} contract ↗
           </a>{' '}
-          · Tokenized tracker certificate.{' '}
+          · Tokenized tracker certificate. Unavailable to US persons, in the US or in prohibited jurisdictions.{' '}
           <a href="https://docs.xstocks.fi/docs/product-legal-overview" target="_blank" rel="noreferrer">
             Eligibility and risks ↗
           </a>
@@ -403,6 +440,17 @@ export function Exchange({
       )}
       {valid && (
         <div className="fin-info">
+          {bridge && <div className="fin-row">
+            <b>{'circle' in offer ? 'Circle CCTP · Standard' : 'LI.FI · '+offer.step.toolDetails.name}</b>
+            <small>{ttl ? ttl+'s' : 'Expired'}</small>
+          </div>}
+          {bridge && 'circle' in offer && <div className="fin-row">
+            <span>Max forwarding fee</span><span>{formatUnits(offer.fee,6)} USDC</span>
+          </div>}
+          {bridge && !('circle' in offer) && <div>{sell.symbol==='USDC' && buy.symbol==='USDC' ? 'Fallback route · ' : ''}Slippage 0.5%{offer.step.estimate.executionDuration>0?' · ~'+Math.ceil(offer.step.estimate.executionDuration)+'s':''}</div>}
+          {bridge && gasReserve!==undefined && <small>Reserve ~{Number(formatUnits(gasReserve,18)).toPrecision(3)} {gasSymbol(from)} for gas</small>}
+          {mode === 'swap' && !('circle' in offer) && <SwapSummary offer={offer} ttl={ttl} reserve={gasReserve} />}
+          {equity && !('circle' in offer) && <>
           <b>
             1 {sell.symbol} ≈{' '}
             {(
@@ -427,9 +475,7 @@ export function Exchange({
           <div>
             Minimum {formatUnits(BigInt(offer.step.estimate.toAmountMin), buy.decimals)} {buy.symbol}
           </div>
-          {(mode === 'swap' || bridge) && gasReserve !== undefined && (
-            <div>Network fee reserve {formatUnits(gasReserve, 18)} ETH</div>
-          )}
+
           {equity && reverse && <small>A sell quote was available for the minimum received. Availability can change.</small>}
           <div>
             Slippage 0.5% · Gas {cost ? '~$' + cost.toFixed(3) : 'shown in wallet'}
@@ -441,11 +487,12 @@ export function Exchange({
               {f.name} · {formatUnits(BigInt(f.amount), f.token.decimals)} {f.token.symbol}
             </div>
           ))}
-          <div>
+          </>}
+          <small>
             {address
               ? 'Recipient ' + formatAddress(offer.pair.account) + ' on ' + label(to)
-              : 'Preview only · Connect for a wallet-specific quote.'}
-          </div>
+              : bridge ? 'Preview only · Connect to continue.' : 'Preview only · Connect for a wallet-specific quote.'}
+          </small>
           {gap > 0n && (
             <p role="status">
               You could still need {formatUnits(gap, 6)} USDC after this transfer.
@@ -466,13 +513,13 @@ export function Exchange({
           )}
         </div>
       )}
-      <button className="fin-action" onClick={submit} disabled={tracking.blocked || busy || !amount || shortage || gasMissing || (!!swapIssue && gasReserve !== undefined)}>
-        {busy
+      <button className="fin-action" onClick={submit} disabled={!!pause || tracking.blocked || busy || !amount || shortage || gasMissing || (!!swapIssue && gasReserve !== undefined)}>
+        {tracking.blocked ? 'Transfer pending' : pause ? registry.query.isLoading ? 'Checking registry…' : 'Trading paused' : busy
           ? 'Working…'
           : embedded && !amount
             ? 'Enter amount'
             : !address
-              ? 'Preview quote'
+              ? valid && ttl ? 'Refresh preview' : 'Preview quote'
               : shortage
                 ? 'Insufficient ' + sell.symbol
                 : gasMissing
@@ -487,6 +534,7 @@ export function Exchange({
         <ArrowUpRight size={17} />
       </button>
       {input && !amount && <small>Enter a positive amount with up to {sell.decimals} decimals.</small>}
+      {pause && <p role="status">{pause}</p>}
       {notice && <p role="status">{notice}</p>}
       {tracking.transfer && (
         <div role="status">
@@ -507,13 +555,13 @@ export function Exchange({
       {embedded ? (
         <p className="fund-guide">
           {gasMissing ? 'Keep ETH on ' + label(from) + ' for network fees. ' : ''}
-          {bridge ? 'Bridging may take a few minutes. ' : ''}
-          LI.FI adds USDC to your wallet. Confirm the bill separately on Ink.
+          {bridge ? 'Keep '+gasSymbol(from)+' for gas and ETH for payment on Ink. ' : ''}
+          Confirm the bill separately after funding.
         </p>
       ) : (
         <p>
-          Routes by LI.FI · Keep ETH for gas on {label(from)}
-          {bridge ? ' and ' + label(to) : ''}. {bridge ? 'Bridges can take several minutes.' : ''}
+          {bridge ? valid && 'circle' in offer ? 'Circle delivers USDC after source finality.' :
+            'Keep '+gasSymbol(from)+' for gas on '+label(from)+'.' : 'Routes by LI.FI · Keep ETH for gas on Ink.'}
         </p>
       )}
     </div>

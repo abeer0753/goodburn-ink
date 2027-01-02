@@ -1,6 +1,7 @@
 import { useState } from 'react'
 export function Token({ symbol }: { symbol: string }) {
   const [failed, setFailed] = useState('')
+  if (['BNB','AVAX','POL'].includes(symbol)) return <span className="df-monogram">{symbol[0]}</span>
   if (symbol === 'ETH')
     return (
       <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden>

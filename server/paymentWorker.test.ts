@@ -28,7 +28,17 @@ async function run(){
     body:JSON.stringify({txHash:hash,paidBy,fullPay:true,amountUsdc:'100'})
  }),env,{} as Parameters<typeof worker.fetch>[2])
  try{
-   globalThis.fetch=async()=>Response.json({result:{status:'0x1',logs:[{address,topics,data,logIndex:'0x3'}]}})
+   const log={address,topics,data,logIndex:'0x3'}
+   const receipt={status:'0x1',transactionHash:hash,logs:[log]}
+   globalThis.fetch=async()=>Response.json({result:{...receipt,transactionHash:'0x'+'ff'.repeat(32)}})
+   assert.equal((await post(payer)).status,409)
+   globalThis.fetch=async()=>Response.json({result:{...receipt,logs:[{...log,removed:true}]}})
+   assert.equal((await post(payer)).status,409)
+   globalThis.fetch=async()=>Response.json({result:receipt})
+   row.amount_usdc='99'
+   assert.equal((await post(payer)).status,409)
+   row.amount_usdc='100'
+   assert.equal(updates.length,0)
    assert.equal((await post(address)).status,409)
    assert.equal((await post(payer)).status,200)
    assert.deepEqual(updates[0].slice(0,3),['40',payer,hash])

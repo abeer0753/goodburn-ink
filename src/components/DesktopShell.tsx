@@ -7,10 +7,8 @@ import {
   ArrowLeftRight,
   BookOpen,
   Bot,
-  ChevronsUpDown,
   Compass,
   FileText,
-  KeyRound,
   Layers,
   Receipt,
   Trophy,
@@ -26,7 +24,6 @@ interface DesktopShellProps {
   onSwitchRole: (next: UserRole) => void
   currentTab: Tab
   onSelectTab: (tab: Tab) => void
-  billsOpenCount: number
   address?: `0x${string}`
   isConnected: boolean
   isWrongChain: boolean
@@ -50,7 +47,6 @@ export function DesktopShell({
   onSwitchRole,
   currentTab,
   onSelectTab,
-  billsOpenCount,
   isConnected,
   isWrongChain,
   onSwitchChain,
@@ -67,7 +63,7 @@ export function DesktopShell({
   const donorNav: NavItem[] = [
     { id: 'swipe',       label: 'Discover',        icon: Layers },
     { id: 'explore',     label: 'Explore',         icon: Compass },
-    { id: 'donations',   label: 'Donations',       icon: Receipt, badge: billsOpenCount > 0 ? billsOpenCount : undefined },
+    { id: 'donations',   label: 'Donations',       icon: Receipt },
     { id: 'leaderboard', label: 'Benefactors',     icon: Trophy },
     { id: 'defi', label: 'DeFi', icon: ArrowLeftRight },
     { id: 'agent', label: 'Billionaire Agent', icon: Bot },
@@ -209,51 +205,7 @@ export function DesktopShell({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={openRequesterWorkspace}
-            title="Switch between Donor and Requester workspaces"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              width: '100%',
-              padding: '10px 11px',
-              borderRadius: 10,
-              border: '1px solid var(--border-strong)',
-              background: 'var(--surface)',
-              boxShadow: 'var(--shadow-sm)',
-              color: 'var(--ink)',
-              textAlign: 'left',
-              cursor: 'pointer',
-            }}
-          >
-            <span
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: '50%',
-                background: 'var(--accent-subtle)',
-                border: '1px solid var(--border-strong)',
-                display: 'grid',
-                placeItems: 'center',
-                fontWeight: 700,
-                fontSize: 14,
-                flexShrink: 0,
-              }}
-            >
-              D
-            </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <b style={{ display: 'block', fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
-                Donor
-              </b>
-              <small style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>
-                Ink Mainnet
-              </small>
-            </span>
-            <ChevronsUpDown size={15} color="var(--text-secondary)" />
-          </button>
+
         </div>
       </aside>}
 

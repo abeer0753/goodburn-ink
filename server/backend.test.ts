@@ -559,9 +559,9 @@ async function run() {
         [parseUnits('0.000001', 6), parseUnits('0.000001', 6), parseUnits('25', 6)],
       )
       const receiptByHash = new Map<string, unknown>([
-        [createHash, { status: '0x1', logs: [{ address: DEFAULT_TESTNET_CONTRACT, topics: createdTopics, data: createdData }] }],
-        [partialHash, { status: '0x1', logs: [{ address: DEFAULT_TESTNET_CONTRACT, topics: partialTopics, data: partialData }] }],
-        [payHash, { status: '0x1', logs: [{ address: DEFAULT_TESTNET_CONTRACT, topics: paidTopics, data: paidData }] }],
+        [createHash, { transactionHash: createHash, status: '0x1', logs: [{ address: DEFAULT_TESTNET_CONTRACT, topics: createdTopics, data: createdData }] }],
+        [partialHash, { transactionHash: partialHash, status: '0x1', logs: [{ address: DEFAULT_TESTNET_CONTRACT, topics: partialTopics, data: partialData }] }],
+        [payHash, { transactionHash: payHash, status: '0x1', logs: [{ address: DEFAULT_TESTNET_CONTRACT, topics: paidTopics, data: paidData }] }],
       ])
       const originalFetch = globalThis.fetch
       globalThis.fetch = (async (_url, init) => {

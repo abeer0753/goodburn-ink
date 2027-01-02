@@ -12,7 +12,6 @@ import { Wallet } from 'lucide-react'
 import { ConnectKitButton } from 'connectkit'
 import { useSwitchChain, useDisconnect } from 'wagmi'
 import { useEffectiveAccount, WALLET_CONNECT_FROZEN } from './hooks/useDevAccount'
-import { AnimatePresence, motion } from 'framer-motion'
 import { HomePage }           from './components/HomePage'
 import { WelcomeCover, type UserRole, type ViewMode } from './components/WelcomeCover'
 import { DesktopShell }       from './components/DesktopShell'
@@ -35,7 +34,7 @@ import type { Tab, Bill, Category } from './types'
 import { isDonorEligible } from './donorEligibility'
 import {
   INK_MAINNET_ID,
-  GOODBURN_ADDRESS_BY_CHAIN, EXPLORER_BASE_BY_CHAIN,
+  EXPLORER_BASE_BY_CHAIN,
   isMainnetReady, getGoodBurnAddress,
   formatAddress, txUrl, addressUrl,
 } from './contract'
@@ -115,7 +114,7 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     safeStorageGet('goodburn_view_mode') === 'mobile' ? 'mobile' : 'desktop'
   )
-  const [swipeCategory, setSwipeCategory] = useState<Category | 'All'>(() => {
+  const [swipeCategory] = useState<Category | 'All'>(() => {
     if (typeof window !== 'undefined') {
       return (new URLSearchParams(window.location.search).get('cat') as Category | null) || 'All'
     }
@@ -152,8 +151,6 @@ export default function App() {
   const [paySheetBill, setPaySheetBill] = useState<Bill | null>(null)
   const [bridgeBill, setBridgeBill] = useState<Bill | null>(null)
   const [verifiedMatch, setVerifiedMatch] = useState<{ bill: Bill; txHash?: string } | null>(null)
-  const [dropdownOpen, setDropdownOpen] = useState(false)
-  const [copied,       setCopied]       = useState(false)
 
 
   const { address, chainId, isConnected, isDevBypass } = useEffectiveAccount()
@@ -162,19 +159,8 @@ export default function App() {
   const { bills: chainBills, activity, leaderboard, loading, loadFailed, syncing, refetch } = useBillEvents()
   const [devBills, setDevBills] = useState<Bill[]>([])
   const bills = devBills.length > 0 ? [...devBills, ...chainBills] : chainBills
-  const profile = useProfile(address, bills, activity)
+  const profile = useProfile(address, activity)
 
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (e.target instanceof Element && !e.target.closest('[data-account-menu]')) {
-        setDropdownOpen(false)
-      }
-    }
-    if (dropdownOpen) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [dropdownOpen])
 
   // Determine the active Ink chain (defaults to Ink Mainnet 57073)
   const activeChainId = INK_MAINNET_ID
@@ -184,7 +170,6 @@ export default function App() {
   // Fail closed until the GoodBurn Ink Mainnet deployment is configured.
   const mainnetUnconfigured = !isMainnetReady()
 
-  const contractAddress = GOODBURN_ADDRESS_BY_CHAIN[activeChainId as keyof typeof GOODBURN_ADDRESS_BY_CHAIN]
   const explorerBase    = EXPLORER_BASE_BY_CHAIN[activeChainId as keyof typeof EXPLORER_BASE_BY_CHAIN]
 
 
@@ -245,155 +230,11 @@ export default function App() {
         }
 
         return (
-          <div style={{ position: 'relative' }} data-account-menu>
-            <button
-              onClick={() => setDropdownOpen(o => !o)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                background: 'var(--card)',
-                border: '1px solid var(--line-gold)',
-                borderRadius: 12,
-                padding: '7px 12px',
-                cursor: 'pointer',
-                boxShadow: '0 4px 14px rgba(0,0,0,0.3)',
-                transition: 'all .15s',
-              }}
-              aria-label="Account menu" aria-expanded={dropdownOpen}
-            >
-              <span style={{ fontSize: 14 }}>{profile.patronTier.badge}</span>
-              <span style={{ font: '600 14px var(--sans)', color: 'var(--gold)', fontVariantNumeric: 'tabular-nums' }}>
-                {profile.displayMoniker}
-              </span>
-              <motion.span
-                animate={{ rotate: dropdownOpen ? 180 : 0 }}
-                transition={{ duration: 0.15 }}
-                style={{ fontSize: 10, color: 'var(--mute)', display: 'inline-block' }}
-              >
-                ▼
-              </motion.span>
-            </button>
-
-            <AnimatePresence>
-              {dropdownOpen && (
-                <motion.div
-                  className="account-menu-dropdown"
-                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                  transition={{ duration: 0.15 }}
-                  style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 8px)',
-                    right: 0,
-                    width: 'min(300px, calc(100vw - 24px))',
-                    background: 'linear-gradient(170deg, var(--card) 0%, var(--card2) 100%)',
-                    border: '1px solid var(--line-gold)',
-                    borderRadius: 16,
-                    padding: 8,
-                    boxShadow: '0 18px 44px rgba(0,0,0,0.7)',
-                    zIndex: 60,
-                    maxHeight: 'calc(100dvh - 72px)',
-                    overflowY: 'auto',
-                    backdropFilter: 'blur(16px)',
-                  }}
-                >
-                  <div style={{ padding: '8px 10px 10px', borderBottom: '1px solid var(--line)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--gold)' }}>
-                        {profile.patronTier.badge} {profile.patronTier.name}
-                      </span>
-                      <span style={{ fontSize: 12, color: isDevBypass ? 'var(--gold)' : 'var(--ok)', fontWeight: 600 }}>
-                        {isDevBypass ? 'Dev mode' : 'Ink'}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-                      <span style={{ fontSize: 14, fontVariantNumeric: 'tabular-nums', color: 'var(--ink2)' }}>
-                        {address ? formatAddress(address) : ''}
-                      </span>
-                      <button
-                        onClick={() => {
-                          if (address) {
-                            navigator.clipboard.writeText(address)
-                            setCopied(true)
-                            setTimeout(() => setCopied(false), 2000)
-                          }
-                        }}
-                        style={{
-                          background: 'none', border: 0,
-                          color: copied ? 'var(--ok)' : 'var(--mute)',
-                          cursor: 'pointer', fontSize: 12, fontWeight: 600,
-                        }}
-                        title="Copy address"
-                      >
-                        {copied ? '✓ Copied' : 'Copy'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '6px 0', display: 'flex', flexDirection: 'column', gap: 2 }}>
-
-                    {address && (
-                      <a
-                        href={`${explorerBase}/address/${address}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={() => setDropdownOpen(false)}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: 10,
-                          width: '100%', padding: '9px 12px', borderRadius: 9,
-                          background: 'transparent', border: 0, color: 'var(--ink)',
-                          fontSize: 14, cursor: 'pointer', textDecoration: 'none',
-                        }}
-                      >
-                        <span style={{ fontSize: 14 }}>↗</span>
-                        <span style={{ flex: 1, fontWeight: 500 }}>View on Ink Explorer</span>
-                      </a>
-                    )}
-
-                    {/* Network */}
-                    <div style={{ padding: '8px 12px 6px', borderTop: '1px solid var(--line)', marginTop: 4 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--mute)' }}>Network</span>
-                        {isMainnet ? (
-                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)' }}><InkMark />Ink Mainnet</span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => switchChain({ chainId: INK_MAINNET_CHAIN_ID })}
-                            style={{
-                              padding: '4px 10px', borderRadius: 8, fontSize: 11.5, fontWeight: 700, cursor: 'pointer',
-                              border: '1px solid var(--primary)', background: 'var(--accent-subtle)', color: 'var(--gold)',
-                            }}
-                          >
-                            Switch to Ink Mainnet
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {!isDevBypass && (
-                    <div style={{ borderTop: '1px solid var(--line)', paddingTop: 4, marginTop: 2 }}>
-                      <button
-                        onClick={() => { setDropdownOpen(false); disconnect() }}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: 10,
-                          width: '100%', padding: '9px 12px', borderRadius: 9,
-                          background: 'transparent', border: 0, color: 'var(--danger)',
-                          fontSize: 14, cursor: 'pointer', textAlign: 'left', fontWeight: 600,
-                        }}
-                      >
-                        <span style={{ fontSize: 13 }}>✕</span>
-                        <span>Disconnect Wallet</span>
-                      </button>
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          <button type="button" className="wallet-profile" aria-label="Open wallet profile"
+            aria-haspopup="dialog" onClick={()=>setProfileOpen(true)}>
+            <Wallet size={16} />
+            {isDevBypass ? 'Dev mode' : address ? formatAddress(address) : 'Profile'}
+          </button>
         )
       }}
     </ConnectKitButton.Custom>
@@ -445,8 +286,7 @@ export default function App() {
         <ErrorBoundary fallbackTitle="Explore Error">
           <ExploreTab
             bills={bills}
-            onSelectCategory={(cat) => { setSwipeCategory(cat); setTab('swipe') }}
-            onNavigate={setTab}
+            loading={loading} failed={!!loadFailed} retry={()=>void refetch()} pay={setPaySheetBill}
           />
         </ErrorBoundary>
       )}
@@ -455,7 +295,8 @@ export default function App() {
           <DonationsTab
             bills={bills}
             activity={activity}
-            leaderboard={leaderboard}
+            total={profile.totalSettledUSD}
+            supported={profile.billsClearedCount}
             loading={loading}
             onOpenPay={setPaySheetBill}
             onOpenVerified={(b, txHash) => setVerifiedMatch({ bill: b, txHash })}
@@ -464,7 +305,7 @@ export default function App() {
               if (paidBills.length > 0) setVerifiedMatch({ bill: paidBills[0] })
               void refetch()
             }}
-            onBackHome={() => setTab('home')}
+            explore={()=>setTab('explore')}
           />
         </ErrorBoundary>
       )}
@@ -490,6 +331,7 @@ export default function App() {
             bills={bills}
             loading={loading}
             initialView="mybills"
+            onBackHome={() => setTab('home')}
             isMobileFrame={viewMode === 'mobile'}
             onUploaded={(devBill) => {
               if (devBill) setDevBills(prev => [devBill, ...prev])
@@ -501,7 +343,7 @@ export default function App() {
       )}
       {tab === 'leaderboard' && (
         <ErrorBoundary fallbackTitle="Benefactors Error">
-          <LeaderboardTab leaderboard={leaderboard} activity={activity} loading={loading} />
+          <LeaderboardTab explore={()=>setTab('explore')} leaderboard={leaderboard} activity={activity} loading={loading} />
         </ErrorBoundary>
       )}
       </Suspense>
@@ -519,7 +361,6 @@ export default function App() {
           onSwitchRole={setUserRole}
           currentTab={tab}
           onSelectTab={setTab}
-          billsOpenCount={billsOpen}
           address={address}
           isConnected={isConnected}
           isWrongChain={wrongChain}
@@ -669,15 +510,6 @@ export default function App() {
           {/* Account and network controls */}
           {tab !== 'home' && (
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
-              {isConnected && !isMainnet && (
-                <button
-                  onClick={() => switchChain({ chainId: INK_MAINNET_CHAIN_ID })}
-                  style={{ ...btn, border: '1px solid var(--rose)', background: 'rgba(255,107,139,.12)', color: 'var(--rose)', padding: '7px 10px', fontSize: 11 }}
-                >
-                  Switch to Ink Mainnet
-                </button>
-              )}
-
               {accountControl}
             </div>
           )}
@@ -712,7 +544,6 @@ export default function App() {
                 contained={true}
                 currentTab={tab}
                 onSelectTab={setTab}
-                billsOpenCount={billsOpen}
                 profileOpen={profileOpen}
                 onOpenProfile={() => setProfileOpen(true)}
               />
@@ -725,6 +556,7 @@ export default function App() {
       <Suspense fallback={null}>
 
       <ProfileDrawer
+        key={profileOpen ? address ?? "guest" : "closed"}
         isOpen={profileOpen}
         onClose={() => setProfileOpen(false)}
         address={address}
@@ -733,14 +565,8 @@ export default function App() {
         displayMoniker={profile.displayMoniker}
         updateProfile={profile.updateProfile}
         patronTier={profile.patronTier}
-        totalSettledUSD={profile.totalSettledUSD}
-        billsClearedCount={profile.billsClearedCount}
-        receipts={profile.receipts}
-        bookmarkedBills={profile.bookmarkedBills}
-        onToggleBookmark={profile.toggleBookmark}
-        myBills={profile.myBills}
-        totalReliefUSD={profile.totalReliefUSD}
-        onPayBill={(b) => setPaySheetBill(b)}
+        disconnectWallet={isConnected && !isDevBypass ? ()=>{setProfileOpen(false);disconnect()} : undefined}
+        openInvoices={()=>{ setProfileOpen(false); setTab('mybills') }}
       />
 
       {bridgeBill && <PaySheet bill={bridgeBill} initialFunding="bridge" onClose={()=>setBridgeBill(null)}
@@ -775,7 +601,6 @@ export default function App() {
           <MobileNav
           currentTab={tab}
           onSelectTab={setTab}
-          billsOpenCount={billsOpen}
           profileOpen={profileOpen}
           onOpenProfile={() => setProfileOpen(true)}
         />

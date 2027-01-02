@@ -1,8 +1,9 @@
+import './giving.css'
+import { Trophy } from 'lucide-react'
 import { formatUnits } from 'viem'
 import type { LeaderEntry, ActivityItem } from '../types'
 import { USDC_DECIMALS, formatAddress, addressUrl, txUrl } from '../contract'
 
-const GOLD = 'linear-gradient(135deg,var(--gold),var(--gold2))'
 
 function rankLabel(i: number) {
   if (i === 0) return { txt: '1st', color: 'var(--gold)' }
@@ -33,7 +34,8 @@ function isAnonAddress(addr: string): boolean {
   } catch { return false }
 }
 
-export function LeaderboardTab({ leaderboard, activity, loading }: {
+export function LeaderboardTab({ leaderboard, activity, loading, explore }: {
+  explore: () => void
   leaderboard: LeaderEntry[]
   activity:    ActivityItem[]
   loading:     boolean
@@ -47,16 +49,22 @@ export function LeaderboardTab({ leaderboard, activity, loading }: {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 1040, margin: '0 auto', padding: '0 16px' }}>
 
+      <header className="gb-page-head"><h1>Benefactors</h1></header>
+      {!leaderboard.length && !activity.length ? <div className="gb-empty">
+        <Trophy size={26}/><h2>No donors ranked yet</h2>
+        <p>Rankings and recent payments will appear after the first confirmed donation.</p>
+        <button className="gb-link" onClick={explore}>Explore bills</button>
+      </div> : <>
       {/* ── TOP PAYERS ─────────────────────────────────────────────────── */}
       <div style={panel}>
-        <div style={{ height: 3, background: GOLD }} />
+
         <div style={{ padding: '16px 14px 20px' }}>
-          <h2 style={{ font: '700 20px var(--serif)', marginBottom: 16 }}>Top payers</h2>
+          <h2 style={{ font: '650 17px var(--sans)', marginBottom: 16 }}>Top donors</h2>
 
           {leaderboard.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '24px 0' }}>
               <p style={{ font: '600 20px var(--serif)', marginBottom: 8 }}>No payments yet.</p>
-              <p style={{ color: 'var(--mute)', fontSize: 14 }}>Be the first billionaire.</p>
+              <p style={{ color: 'var(--mute)', fontSize: 14 }}>Rankings will appear when payments are confirmed.</p>
             </div>
           ) : (
             <div>
@@ -95,7 +103,7 @@ export function LeaderboardTab({ leaderboard, activity, loading }: {
       {/* ── LIVE ACTIVITY ─────────────────────────────────────────────── */}
       <div style={panel}>
         <div style={{ padding: '16px 14px 20px' }}>
-          <h2 style={{ font: '700 20px var(--serif)', marginBottom: 16 }}>Live activity</h2>
+          <h2 style={{ font: '650 17px var(--sans)', marginBottom: 16 }}>Live activity</h2>
 
           {activity.length === 0 ? (
             <p style={{ fontSize: 14, color: 'var(--mute)', textAlign: 'center', padding: '16px 0' }}>
@@ -135,6 +143,7 @@ export function LeaderboardTab({ leaderboard, activity, loading }: {
       </div>
 
       <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
+      </>}
     </div>
   )
 }

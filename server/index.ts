@@ -1,3 +1,4 @@
+import { xstocksMarket } from './xstocks'
 import { validateAdminTransition } from './adminTransitions'
 /**
  * GoodBurn backend server
@@ -69,6 +70,10 @@ app.use('/api', (req, res, next) => {
 })
 
 import { marketHistory } from './market'
+app.get('/api/xstocks', async (_req, res) => {
+  const result = await xstocksMarket()
+  res.status(result.status).json(result.data)
+})
 app.get('/api/market', async (req, res) => {
   const result = await marketHistory(String(req.query.symbol), String(req.query.period))
   res.status(result.status).json(result.data)
@@ -305,7 +310,8 @@ app.patch('/api/requests/:id/onchain', async (req, res) => {
 
 app.post('/api/requests/:id/pay', async (req, res) => {
   const { paidBy, txHash } = req.body as { paidBy?: string; txHash?: string }
-  if (!paidBy || !txHash) { res.status(400).json({ error: 'paidBy and txHash required' }); return }
+  if (typeof paidBy !== 'string' || !/^0x[0-9a-f]{40}$/i.test(paidBy) ||
+      typeof txHash !== 'string' || !/^0x[0-9a-f]{64}$/i.test(txHash)) { res.status(400).json({ error: 'paidBy and txHash required' }); return }
   const existing = findRequestRecord(req.params.id)
   if (!existing) { res.status(404).json({ error: 'Request not found' }); return }
 
@@ -321,6 +327,7 @@ app.post('/api/requests/:id/pay', async (req, res) => {
   const verified = verifyPaymentReceiptLogs(receipt, {
     contractAddress,
     expectedBillId: existing.onchainBillId,
+    expectedAmountUsdc: existing.amountUsdc,
     expectedPayer: paidBy,
   })
   if (!verified.ok) { res.status(409).json({ error: verified.reason || 'On-chain payment event not verified' }); return }

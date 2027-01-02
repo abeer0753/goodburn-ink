@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { formatUnits } from 'viem'
 import { USDC_DECIMALS, formatAddress } from '../contract'
-import type { Bill, ActivityItem, PatronTier, ProfileMetadata } from '../types'
+import type { ActivityItem, PatronTier, ProfileMetadata } from '../types'
 
 export const PATRON_TIERS: PatronTier[] = [
   { name: 'Centurion Titan', level: 'Titan',  color: '#e5c158', badge: '💎', thresholdUSD: 2500 },
@@ -19,11 +19,11 @@ export function calculatePatronTier(settledUSD: number): PatronTier {
   return PATRON_TIERS[PATRON_TIERS.length - 1]
 }
 
-export function useProfile(address: string | undefined, bills: Bill[], activity: ActivityItem[]) {
+export function useProfile(address: string | undefined, activity: ActivityItem[]) {
   const normAddress = address?.toLowerCase()
 
   // ── Profile Metadata ────────────────────────────────────────────────────────
-  const [metadata, setMetadata] = useState<ProfileMetadata>(() => {
+  const cached = useMemo<ProfileMetadata>(() => {
     if (!normAddress) {
       return { moniker: '', bio: '', avatarUrl: '', socialHandle: '' }
     }
@@ -37,37 +37,26 @@ export function useProfile(address: string | undefined, bills: Bill[], activity:
       avatarUrl: '',
       socialHandle: '',
     }
-  })
+  }, [normAddress])
+  const [profile, setProfile] = useState<{ wallet: string; data: ProfileMetadata }>()
+  const metadata = profile && profile.wallet === normAddress ? profile.data : cached
+  const revision = useRef(0)
 
-  // Reload metadata from localStorage + sync with backend DB when active wallet address switches
   useEffect(() => {
-    if (!normAddress) {
-      setMetadata({ moniker: '', bio: '', avatarUrl: '', socialHandle: '' })
-      return
-    }
-    try {
-      const saved = localStorage.getItem(`goodburn_profile_${normAddress}`)
-      if (saved) setMetadata(JSON.parse(saved))
-      else setMetadata({
-        moniker: '',
-        bio: 'Private Philanthropist on Ink Network',
-        avatarUrl: '',
-        socialHandle: '',
-      })
-    } catch { /* fallback */ }
-
+    if (!normAddress) return
+    const initialRevision = revision.current
     let cancelled = false
     fetch(`/api/profile/${normAddress}`)
       .then(r => (r.ok ? r.json() : null))
       .then((remote: (ProfileMetadata & { updatedAt?: number }) | null) => {
-        if (cancelled || !remote || !remote.updatedAt) return
+        if (cancelled || revision.current !== initialRevision || !remote || !remote.updatedAt) return
         const next: ProfileMetadata = {
           moniker: remote.moniker ?? '',
           bio: remote.bio ?? '',
           avatarUrl: remote.avatarUrl ?? '',
           socialHandle: remote.socialHandle ?? '',
         }
-        setMetadata(next)
+        setProfile({ wallet: normAddress, data: next })
         try { localStorage.setItem(`goodburn_profile_${normAddress}`, JSON.stringify(next)) } catch { /* ignore */ }
       })
       .catch(() => { /* offline fallback */ })
@@ -79,55 +68,22 @@ export function useProfile(address: string | undefined, bills: Bill[], activity:
     auth?: { signature?: string; issuedAt?: number },
   ) => {
     if (!normAddress) return
-    setMetadata(prev => {
-      const updated = { ...prev, ...patch }
-      try {
-        localStorage.setItem(`goodburn_profile_${normAddress}`, JSON.stringify(updated))
-      } catch { /* ignore */ }
-      if (auth?.signature && auth.issuedAt) fetch('/api/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address: normAddress,
-          ...updated,
-          signature: auth.signature, issuedAt: auth.issuedAt,
-        }),
-      }).catch(() => { /* offline fallback */ })
-      return updated
-    })
-  }, [normAddress])
-
-  // ── Bookmarks Management ───────────────────────────────────────────────────
-  const [bookmarks, setBookmarks] = useState<Set<string>>(() => {
+    revision.current++
+    const updated = { ...metadata, ...patch }
+    setProfile({ wallet: normAddress, data: updated })
     try {
-      const saved = localStorage.getItem('goodburn_bookmarks')
-      return saved ? new Set<string>(JSON.parse(saved)) : new Set<string>()
-    } catch {
-      return new Set<string>()
-    }
-  })
-
-  const toggleBookmark = useCallback((billId: bigint | string | undefined | null) => {
-    if (billId == null) return
-    const idStr = billId.toString()
-    setBookmarks(prev => {
-      const next = new Set(prev)
-      if (next.has(idStr)) next.delete(idStr)
-      else next.add(idStr)
-      try {
-        localStorage.setItem('goodburn_bookmarks', JSON.stringify(Array.from(next)))
-      } catch { /* ignore */ }
-      return next
-    })
-    if ('vibrate' in navigator) {
-      try { navigator.vibrate(10) } catch { /* ignore */ }
-    }
-  }, [])
-
-  const isBookmarked = useCallback((billId: bigint | string | undefined | null) => {
-    if (billId == null) return false
-    return bookmarks.has(billId.toString())
-  }, [bookmarks])
+      localStorage.setItem(`goodburn_profile_${normAddress}`, JSON.stringify(updated))
+    } catch { /* ignore */ }
+    if (auth?.signature && auth.issuedAt) fetch('/api/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address: normAddress,
+        ...updated,
+        signature: auth.signature, issuedAt: auth.issuedAt,
+      }),
+    }).catch(() => { /* offline fallback */ })
+  }, [normAddress, metadata])
 
   // ── Computed Patron Activity (Payer Mode) ───────────────────────────────────
   const receipts = useMemo(() => {
@@ -160,33 +116,6 @@ export function useProfile(address: string | undefined, bills: Bill[], activity:
     return calculatePatronTier(totalSettledUSD)
   }, [totalSettledUSD])
 
-  // ── Bookmarked Bills ───────────────────────────────────────────────────────
-  const bookmarkedBills = useMemo(() => {
-    if (!Array.isArray(bills)) return []
-    return bills.filter(b => b && b.id != null && bookmarks.has(b.id.toString()))
-  }, [bills, bookmarks])
-
-  // ── Computed Applicant Activity (Requester Mode) ───────────────────────────
-  const myBills = useMemo(() => {
-    if (!normAddress || !Array.isArray(bills)) return []
-    return bills.filter(b => b && b.requester && typeof b.requester === 'string' && b.requester.toLowerCase() === normAddress)
-  }, [bills, normAddress])
-
-  const totalReliefReceived = useMemo(() => {
-    return myBills.reduce((sum, b) => {
-      const val = typeof b.funded === 'bigint' ? b.funded : BigInt(b.funded ?? 0)
-      return sum + val
-    }, 0n)
-  }, [myBills])
-
-  const totalReliefUSD = useMemo(() => {
-    try {
-      return parseFloat(formatUnits(totalReliefReceived, USDC_DECIMALS)) || 0
-    } catch {
-      return 0
-    }
-  }, [totalReliefReceived])
-
   // Display moniker fallback
   const displayMoniker = metadata.moniker.trim() || (address ? formatAddress(address) : 'Guest')
 
@@ -200,14 +129,5 @@ export function useProfile(address: string | undefined, bills: Bill[], activity:
     billsClearedCount,
     patronTier,
     receipts,
-    // Bookmarks
-    bookmarks,
-    bookmarkedBills,
-    toggleBookmark,
-    isBookmarked,
-    // Applicant
-    myBills,
-    totalReliefReceived,
-    totalReliefUSD,
   }
 }

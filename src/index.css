@@ -103,12 +103,7 @@ body {
 @media (max-width: 560px) {
   .requester-home-network { display: none; }
   .home-account-tools { gap: 4px !important; }
-  .home-account-tools [data-account-menu] > button > span:nth-child(2) {
-    max-width: 21vw;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
+
 }
 .mobile-dock-item[aria-current='page'],
 .mobile-dock-item[aria-expanded='true'] {
@@ -710,4 +705,17 @@ select option {
   .gb-sheet-btn-secondary {
     transition: none;
   }
+}
+@media(max-width:420px) {
+  .mobile-dock-item { font-size:clamp(9px,2.55vw,10.5px); padding-inline:0; }
+}
+.wallet-profile {
+  display: inline-flex; align-items:center; justify-content:center; gap:7px;
+  background:var(--card); border:1px solid var(--line); color:var(--ink);
+  border-radius:12px; min-height:44px; padding:0 12px; white-space:nowrap;
+  font:600 12px var(--sans); cursor:pointer;
+}
+.wallet-profile:hover { background:var(--s2); }
+@media(max-width:400px) {
+  .home-account-tools .wallet-profile { font-size:0; gap:0; }
 }

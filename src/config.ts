@@ -1,5 +1,5 @@
 import { createConfig, http, fallback } from 'wagmi'
-import { ink as inkChain, mainnet, optimism, arbitrum } from 'wagmi/chains'
+import { ink as inkChain, mainnet, optimism, arbitrum, polygon, avalanche, base, arc, bsc } from 'wagmi/chains'
 import { injected } from 'wagmi/connectors'
 import { registerChain } from './tracing'
 
@@ -9,7 +9,7 @@ export const ink = {
   blockExplorers: { default: { name: 'Ink Explorer', url: 'https://explorer.inkonchain.com' } },
 } as const
 export const INK_MAINNET_CHAIN_ID = ink.id
-const chains = [ink, mainnet, optimism, arbitrum] as const // Bridge endpoints. Bill settlement stays on Ink.
+const chains = [ink, mainnet, optimism, arbitrum, polygon, avalanche, base, arc, bsc] as const // Bridge endpoints. Bill settlement stays on Ink.
 for (const chain of chains) registerChain(chain.id, chain.rpcUrls.default.http[0])
 export const config = createConfig({
   chains,
@@ -19,5 +19,7 @@ export const config = createConfig({
     [mainnet.id]: http(),
     [optimism.id]: http(),
     [arbitrum.id]: http(),
+    [base.id]: http(), [polygon.id]: http(), [avalanche.id]: http(),
+    [arc.id]: http(), [bsc.id]: http(),
   },
 })

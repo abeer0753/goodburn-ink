@@ -70,7 +70,8 @@ assert.equal(amountRaw('0.000001', 6), 1n)
 for (const x of ['-1', '0.0000001', '1e6', 'Infinity', '..2', '']) assert.equal(amountRaw(x, 6), 0n)
 assert.equal(new Set(stocks.map((s) => getAddress(s.address))).size, stocks.length)
 assert.throws(() => asset('NVDAx', 1))
-assert.throws(() => asset('USDC', 8453))
+assert.equal(asset('USDC',8453).address.toLowerCase(),'0x833589fcd6edb6e08f4c7c32d4f71b54bda02913')
+assert.throws(()=>asset('USDC',56))
 console.log('Funding rules, budget limits and token validation passed')
 
 import { marketHistory } from './market'

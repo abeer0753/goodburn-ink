@@ -30,6 +30,25 @@ contract InkForkTest is Test {
         assertEq(app.manualFeeBps(), 0);
         assertFalse(app.paused());
 
+        _settle(app, token, requester, payer);
+    }
+
+    function test_DeployedInkSettlement() public {
+        vm.skip(block.chainid != 57073);
+        GoodBurn app = GoodBurn(0xb3A0bC75AaF3796b6b318db5944348efc99eB465);
+        // Runtime compiled from the launch source at 7595ff6, including the USDC immutable.
+        assertEq(address(app).codehash, bytes32(0x93d5d7a954f4b9a1b7f7fb3bfc2787b9d0c561c6cf925a66ad59aa44eee35099));
+        assertEq(address(app.usdc()), TOKEN);
+        assertEq(app.owner(), 0xc270303EA3bF1D6fE8ff62AA8D84e922B22Fa0Dc);
+        assertEq(app.manualTreasury(), app.owner());
+        assertEq(app.manualFeeBps(), 0);
+        assertEq(app.feeBps(), 0);
+        assertFalse(app.paused());
+        _settle(app, IERC20Metadata(TOKEN), makeAddr("fork-requester"), makeAddr("fork-payer"));
+    }
+
+    function _settle(GoodBurn app, IERC20Metadata token, address requester, address payer) internal {
+        uint256 vaultBefore = token.balanceOf(address(app));
         uint256 amount = 10_000; // 0.01 USDC on this local fork only
         deal(TOKEN, payer, amount);
         uint256 beforeBalance = token.balanceOf(requester);
@@ -53,7 +72,7 @@ contract InkForkTest is Test {
         vm.stopPrank();
         assertEq(token.balanceOf(requester), beforeBalance + amount);
         assertEq(token.balanceOf(payer), 0);
-        assertEq(token.balanceOf(address(app)), 0);
+        assertEq(token.balanceOf(address(app)), vaultBefore);
         assertEq(token.allowance(payer, address(app)), 0);
         assertEq(app.getBill(id).funded, amount);
         assertEq(uint256(app.getBill(id).status), uint256(GoodBurn.BillStatus.Paid));

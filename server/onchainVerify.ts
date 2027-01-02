@@ -16,6 +16,8 @@ export const GOODBURN_EVENT_ABI = parseAbi([
 export interface RpcReceiptLog {
   address?: string
   logIndex?: string
+  removed?: boolean
+  transactionHash?: string
   topics: string[]
   data: string
 }
@@ -47,7 +49,7 @@ export interface VerifiedCreatedResult {
 }
 
 export async function fetchTxReceipt(rpcUrl: string, txHash: string): Promise<RpcReceipt | null> {
-  if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) return null
+  if (typeof txHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) return null
   try {
     const res = await fetch(rpcUrl, {
       method: 'POST',
@@ -62,7 +64,11 @@ export async function fetchTxReceipt(rpcUrl: string, txHash: string): Promise<Rp
     })
     if (!res.ok) return null
     const data = (await res.json()) as { result?: RpcReceipt | null }
-    return data.result ?? null
+    const receipt = data.result
+    if (!receipt || receipt.transactionHash?.toLowerCase() !== txHash.toLowerCase() ||
+        !Array.isArray(receipt.logs) || receipt.logs.some(log => log.removed ||
+          (log.transactionHash != null && log.transactionHash.toLowerCase() !== txHash.toLowerCase()))) return null
+    return receipt
   } catch {
     return null
   }
@@ -76,6 +82,7 @@ export function verifyPaymentReceiptLogs(
   opts: {
     contractAddress?: string
     expectedBillId?: string | null
+    expectedAmountUsdc?: string
     expectedPayer?: string | null
   },
 ): VerifiedPaymentResult {
@@ -106,6 +113,8 @@ export function verifyPaymentReceiptLogs(
       })
 
       if (decoded.eventName === 'BillPaid') {
+        if (decoded.args.amount <= 0n || (opts.expectedAmountUsdc !== undefined &&
+          decoded.args.amount !== parseUnits(opts.expectedAmountUsdc, USDC_DECIMALS))) continue
         const billId = decoded.args.id.toString()
         const payer = decoded.args.payer.toLowerCase()
         if (opts.expectedBillId && billId !== opts.expectedBillId) continue
@@ -123,6 +132,9 @@ export function verifyPaymentReceiptLogs(
       }
 
       if (decoded.eventName === 'BillContribution') {
+        const {amount, funded, total} = decoded.args
+        if (amount <= 0n || amount > funded || funded > total ||
+          (opts.expectedAmountUsdc !== undefined && total !== parseUnits(opts.expectedAmountUsdc, USDC_DECIMALS))) continue
         const billId = decoded.args.id.toString()
         const contributor = decoded.args.contributor.toLowerCase()
         if (opts.expectedBillId && billId !== opts.expectedBillId) continue

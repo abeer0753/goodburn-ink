@@ -1,10 +1,9 @@
-import { Compass, HeartHandshake, LayoutGrid, ArrowLeftRight, User } from 'lucide-react'
+import { Compass, Trophy, HeartHandshake, LayoutGrid, ArrowLeftRight, User } from 'lucide-react'
 import type { Tab } from '../types'
 
 interface MobileNavProps {
   currentTab: Tab
   onSelectTab: (tab: Tab) => void
-  billsOpenCount?: number
   profileOpen: boolean
   onOpenProfile: () => void
   contained?: boolean
@@ -13,7 +12,6 @@ interface MobileNavProps {
 export function MobileNav({
   currentTab,
   onSelectTab,
-  billsOpenCount = 0,
   profileOpen,
   onOpenProfile,
   contained = false,
@@ -38,7 +36,7 @@ export function MobileNav({
         aria-label="Navigation Dock"
       >
         <div style={{
-          maxWidth: 440,
+          maxWidth: 520,
           margin: '0 auto',
           display: 'flex',
           alignItems: 'center',
@@ -51,7 +49,8 @@ export function MobileNav({
             { id: 'swipe' as Tab, label: 'Discover', icon: Compass, badge: 0 },
             { id: 'explore' as Tab, label: 'Explore', icon: LayoutGrid, badge: 0 },
             { id: 'defi' as Tab, label: 'DeFi', icon: ArrowLeftRight, badge: 0 },
-            { id: 'donations' as Tab, label: 'Impact', icon: HeartHandshake, badge: billsOpenCount },
+            { id: 'donations' as Tab, label: 'Donations', icon: HeartHandshake, badge: 0 },
+            { id: 'leaderboard' as Tab, label: 'Ranks', icon: Trophy, badge: 0 },
           ].map(({ id, label, icon: Icon, badge }) => {
             const active = !profileOpen && (currentTab === id || (id === 'defi' && ['bridge','swap','xstocks','agent'].includes(currentTab)))
             return (

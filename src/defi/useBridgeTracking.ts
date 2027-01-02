@@ -3,7 +3,8 @@ import {networks} from './assets'
 
 type Transfer = {hash:string;from:number;to:number;tool:string}
 export function useBridgeTracking(address?:string){
-  const key=address?'goodburn.bridge.'+address.toLowerCase():''
+  const recipient=address?.toLowerCase() ?? ''
+  const key=recipient?'goodburn.bridge.'+recipient:''
   const [, refresh]=useState(0)
   const [memory,setMemory]=useState<{key:string;transfer:Transfer}>()
   const [result,setResult]=useState<{hash:string;label:string;done:boolean}>()
@@ -17,7 +18,7 @@ export function useBridgeTracking(address?:string){
     return memory?.key===key?memory.transfer:undefined
   }
   const transfer=read()
-  const hash=transfer?.hash
+  const {hash,from,to,tool}=transfer ?? {}
   const status=result?.hash===hash?result:undefined
   function record(item:Transfer){
     if(!key)return
@@ -25,14 +26,15 @@ export function useBridgeTracking(address?:string){
     try{localStorage.setItem(key,JSON.stringify(item))}catch{}
   }
   useEffect(()=>{
-    if(!transfer)return
-    const {hash,from,to,tool}=transfer
+    if(!hash || !from || !to || !tool)return
     const controller=new AbortController()
     let timer:ReturnType<typeof setTimeout>
-    async function poll(){
+    const poll = async () => {
       try{
         const {bridgeStatus}=await import('./routes')
-        const data=await bridgeStatus(hash,from,to,tool,controller.signal)
+        const data=tool==='circle-forward'
+          ? await (await import('./cctp')).circleStatus(hash as `0x${string}`,from,to,controller.signal,recipient)
+          : await bridgeStatus(hash,from,to,tool,controller.signal)
         if(controller.signal.aborted)return
         setResult({hash,...data})
         if(data.done)return
@@ -44,7 +46,7 @@ export function useBridgeTracking(address?:string){
     }
     void poll()
     return ()=>{controller.abort();clearTimeout(timer)}
-  },[key,hash,transfer?.from,transfer?.to,transfer?.tool])
+  },[recipient,hash,from,to,tool])
   useEffect(()=>{
     const update=()=>refresh(value=>value+1)
     window.addEventListener('storage',update)

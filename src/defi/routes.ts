@@ -1,3 +1,5 @@
+import { checkBridge } from './bridge'
+import { acceptableReturn, assertAvailable } from './stockTrading'
 import { createConfig, EVM, getQuote, getStatus, convertQuoteToRoute, executeRoute, type RouteExtended } from '@lifi/sdk'
 import { createWalletClient, custom, type EIP1193Provider } from 'viem'
 import type { Connector } from 'wagmi'
@@ -10,6 +12,8 @@ createConfig({
   disableVersionCheck: true,
 })
 export async function quote(p: Pair) {
+  if(p.from!==p.to) checkBridge(p)
+  else assertAvailable(p)
   const step = await getQuote({
     fromChain: p.from,
     toChain: p.to,
@@ -47,23 +51,29 @@ export function quoteFailure(error: unknown, pair: Pair) {
   return 'Could not verify a quote. Check your connection and try again.'
 }
 
-export async function quoteStockBuy(pair: Pair) {
-  const purchase = await quote(pair)
+export async function quoteStock(pair: Pair) {
+  const primary = await quote(pair)
   const exit = {
     ...pair,
     sell: pair.buy,
     buy: pair.sell,
-    amount: BigInt(purchase.step.estimate.toAmountMin),
+    amount: BigInt(primary.step.estimate.toAmountMin),
   }
   try {
-    await quote(exit)
+    const reverse = await quote(exit)
+    if (!acceptableReturn(pair.amount, BigInt(reverse.step.estimate.toAmountMin))) {
+      throw Error("Trading paused. Round-trip loss exceeds 10% before gas.")
+    }
   } catch (error) {
-    throw new Error('Buy paused. ' + quoteFailure(error, exit))
+    if (error instanceof Error && error.message.startsWith('Trading paused.')) throw error
+    throw new Error('Trading paused. Reverse quote unavailable. ' + quoteFailure(error, exit))
   }
-  return purchase
+  return primary
 }
 let active = false
 export async function runRoute(offer: Offer, connector: Connector, progress: (route: RouteExtended) => void) {
+  if(offer.pair.from!==offer.pair.to) checkBridge(offer.pair)
+  else assertAvailable(offer.pair)
   if (active) throw Error('Another transfer is in progress.')
   if (offer.pair.account === '0x0000000000000000000000000000000000000001')
     throw Error('Connect a wallet and refresh your quote.')

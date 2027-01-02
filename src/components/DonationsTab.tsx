@@ -1,14 +1,23 @@
 import { useState, useMemo } from 'react'
-import { BadgeCheck, Clock, CheckCircle2, HandCoins, ExternalLink, Plus, Check, Loader2, Vault, ArrowLeft, ShieldCheck } from 'lucide-react'
+import { BadgeCheck, Clock, CheckCircle2, HandCoins, ExternalLink, Plus, Check, Loader2, Vault, ShieldCheck } from 'lucide-react'
 import { formatUnits, parseUnits } from 'viem'
 import { useReadContract } from 'wagmi'
-import type { ActivityItem, Bill, LeaderEntry } from '../types'
-import { LeaderboardTab } from './LeaderboardTab'
+import type { ActivityItem, Bill } from '../types'
+import './giving.css'
 import { txUrl, USDC_DECIMALS, GOODBURN_ABI, getGoodBurnAddress, isMainnetReady, INK_MAINNET_ID } from '../contract'
 import { usePayBill, useDonorVault } from '../hooks/useBillActions'
 import { useEffectiveAccount } from '../hooks/useDevAccount'
 import { externalBillStage } from '../request-status'
 import './donations-tab.css'
+
+function safeReceiptLink(value: string) {
+  try {
+    const url = new URL(value)
+    return /^https:\/\//i.test(value) && url.protocol === 'https:' && !url.username && !url.password
+  } catch {
+    return false
+  }
+}
 
 function TeamProofPill({ billId }: { billId: bigint }) {
   const { data: proof } = useReadContract({
@@ -20,7 +29,7 @@ function TeamProofPill({ billId }: { billId: bigint }) {
     query: { enabled: isMainnetReady() },
   })
   const proofStr = typeof proof === 'string' ? proof : ''
-  if (!proofStr) return null
+  if (!safeReceiptLink(proofStr)) return null
   return (
     <a
       href={proofStr}
@@ -61,12 +70,13 @@ export interface ManualDonationRecord {
 interface DonationsTabProps {
   bills: Bill[]
   activity: ActivityItem[]
-  leaderboard?: LeaderEntry[]
+  total: number
+  supported: number
   loading?: boolean
   onOpenPay?: (bill: Bill) => void
   onOpenVerified?: (bill: Bill, txHash?: string) => void
   onBatchPaid?: (paidBills: Bill[]) => void
-  onBackHome?: () => void
+  explore: () => void
 }
 
 const MANUAL_STORAGE_KEY = 'goodburn_manual_donations'
@@ -82,9 +92,8 @@ const STATUS_META: Record<DonationStatus, { label: string; color: string; bg: st
   paid_manually:    { label: 'Paid Manually',     color: 'var(--text-primary)', bg: 'var(--accent-subtle)' },
 }
 
-export function DonationsTab({ bills, activity, leaderboard = [], loading = false, onOpenPay, onOpenVerified, onBatchPaid, onBackHome }: DonationsTabProps) {
+export function DonationsTab({ bills, activity, total, supported, loading = false, onOpenPay, onOpenVerified, onBatchPaid, explore }: DonationsTabProps) {
   const { address: donorAddress } = useEffectiveAccount()
-  const [impactView, setImpactView] = useState<'ledger' | 'benefactors'>('ledger')
   const [filter, setFilter] = useState<FilterTab>('all')
   const [showAddManual, setShowAddManual] = useState(false)
   const [manualTitle, setManualTitle] = useState('')
@@ -234,7 +243,7 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
           amountUSD: Number(remainingRaw) / 1e6,
           remainingRaw,
           status: 'pay_later',
-          subtitle: `${b.category || 'Invoice'} · Starred to pay later`,
+          subtitle: `${b.category || 'Invoice'} · Saved for later`,
           rawBill: b,
         })
       }
@@ -328,91 +337,19 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
 
   return (
     <div className="donations-ledger" style={{ maxWidth: 1080, margin: '8px auto 0', padding: '0 20px', width: '100%', paddingBottom: selectedBills.length > 0 ? 86 : 24 }}>
-      {/* Header */}
-      <div className="donations-ledger__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
-        <div className="donations-ledger__heading" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          {onBackHome && (
-            <button
-              type="button"
-              onClick={onBackHome}
-              aria-label="Back to home"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'var(--s1)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                width: 32,
-                height: 32,
-                color: 'var(--ink)',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <ArrowLeft size={14} strokeWidth={2.2} />
-            </button>
-          )}
-          <h2 style={{ font: '700 20px var(--serif)', color: 'var(--ink)', margin: 0 }}>Impact</h2>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div style={{ display: 'inline-flex', background: 'var(--s2)', border: '1px solid var(--line)', borderRadius: 99, padding: 2 }}>
-            {([
-              { id: 'ledger', label: 'Ledger' },
-              { id: 'benefactors', label: 'Benefactors' },
-            ] as const).map(v => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setImpactView(v.id)}
-                style={{
-                  padding: '5px 11px',
-                  borderRadius: 99,
-                  border: 0,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  background: impactView === v.id ? 'var(--primary)' : 'transparent',
-                  color: impactView === v.id ? 'var(--on-primary)' : 'var(--mute)',
-                }}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-          {impactView === 'ledger' && (
-            <button
-              type="button"
-              onClick={() => setShowAddManual(v => !v)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'var(--primary)',
-                color: 'var(--on-primary)',
-                border: 0,
-                borderRadius: 99,
-                padding: '7px 12px',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <Plus size={13} strokeWidth={2.5} />
-              <span>Manual</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {impactView === 'benefactors' ? (
-        <LeaderboardTab leaderboard={leaderboard} activity={activity} loading={loading} />
-      ) : (
-        <>
+      <header className="gb-page-head">
+        <h1>Donations</h1>
+        <button aria-expanded={showAddManual} onClick={()=>setShowAddManual(v=>!v)}><Plus size={16}/>Manual entry</button>
+      </header>
+      <section className="gb-impact" aria-label="Personal impact">
+        <div><small>USDC given</small><b>{!donorAddress || loading ? '—' : total.toLocaleString('en-US',{maximumFractionDigits:6})}</b></div>
+        <div><small>Bills supported</small><b>{!donorAddress || loading ? '—' : supported}</b></div>
+        <div><small>Saved</small><b>{counts.pay_later}</b></div>
+      </section>
+      {!donorAddress && <p className="gb-wallet-note">Connect your wallet to see your on-chain giving history.</p>}
 
       {/* GoodBurn Donor Vault Card */}
-      <div className="donations-ledger__vault" style={{
+      {donorAddress && <div className="donations-ledger__vault" style={{
         background: 'var(--s1)',
         border: '1px solid var(--line)',
         borderRadius: 18,
@@ -544,7 +481,7 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Add Manual Donation Form */}
       {showAddManual && (
@@ -622,33 +559,17 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
           aria-label="Filter donations"
           value={filter}
           onChange={e => setFilter(e.target.value as FilterTab)}
-          style={{ flex: 1 }}
+          style={{ flex: 1, minWidth:0 }}
         >
           <option value="all">All Donations ({counts.all})</option>
-          <option value="pay_later">Starred / Pay Later ({counts.pay_later})</option>
+          <option value="pay_later">Saved bills ({counts.pay_later})</option>
           <option value="onchain_verified">On-Chain Verified ({counts.onchain_verified})</option>
           <option value="awaiting_bill_payment">Bill Payout Pending ({counts.awaiting_bill_payment})</option>
           <option value="paid">Paid ({counts.paid})</option>
           <option value="paid_manually">Paid Manually ({counts.paid_manually})</option>
         </select>
 
-        <button
-          type="button"
-          onClick={() => setFilter(f => (f === 'pay_later' ? 'all' : 'pay_later'))}
-          style={{
-            background: filter === 'pay_later' ? 'var(--primary)' : 'var(--s1)',
-            border: '1px solid var(--line)',
-            color: filter === 'pay_later' ? 'var(--on-primary)' : 'var(--ink)',
-            borderRadius: 12,
-            padding: '9px 12px',
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          ⭐ Starred ({counts.pay_later})
-        </button>
+
 
         {payLaterItems.length > 0 && (filter === 'all' || filter === 'pay_later') && (
           <button
@@ -695,7 +616,8 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
           padding: '28px 18px',
           textAlign: 'center',
         }}>
-          <p style={{ font: '600 14px var(--sans)', color: 'var(--mute)', margin: 0 }}>No donations in this view yet.</p>
+          <p style={{ font: '600 14px var(--sans)', color: 'var(--mute)', margin: 0 }}>{filter==='pay_later'?'No saved bills yet.':filter==='all'?'Your donations and saved bills will appear here.':'No matching donations.'}</p>
+          {(filter==='all'||filter==='pay_later')&&<button className="gb-link" onClick={explore}>Explore bills</button>}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -711,7 +633,7 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
                   border: isChecked ? '2px solid var(--primary)' : '1px solid var(--border-strong)',
                   borderRadius: 12,
                   padding: '14px 16px',
-                  boxShadow: isChecked ? '3px 3px 0 var(--primary)' : 'var(--shadow-sm)',
+                  boxShadow: 'var(--shadow-sm)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 10,
@@ -778,13 +700,15 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
                     <span>{meta.label}</span>
                   </span>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {item.rawBill?.payoutMode === 'external' && item.status === 'paid' && item.rawBill.fulfillmentProof && (
-                      /^https?:\/\//i.test(item.rawBill.fulfillmentProof)
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap:'wrap', maxWidth:'100%', overflowWrap:'anywhere' }}>
+                    {item.rawBill?.payoutMode === 'external' && item.status === 'paid' && item.rawBill.funded === item.rawBill.amount && item.rawBill.fulfillmentProof && (
+                      safeReceiptLink(item.rawBill.fulfillmentProof)
                         ? <a href={item.rawBill.fulfillmentProof} target="_blank" rel="noreferrer" style={{ fontSize: 11.5, fontWeight: 700 }}>Bill receipt ↗</a>
                         : <span style={{ fontSize: 11.5 }}>Receipt: {item.rawBill.fulfillmentProof}</span>
                     )}
-                    {item.rawBill?.id != null && !item.rawBill.contractAddress && <TeamProofPill billId={item.rawBill.id} />}
+                    {item.rawBill?.id != null && item.rawBill.payoutMode === 'external' &&
+                      item.status === 'paid' && item.rawBill.funded === item.rawBill.amount &&
+                      !item.rawBill.fulfillmentProof && !item.rawBill.contractAddress && <TeamProofPill billId={item.rawBill.id} />}
                     {item.status === 'onchain_verified' && item.rawBill && onOpenVerified && (
                       <button
                         type="button"
@@ -815,6 +739,7 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
 
                     {item.status === 'pay_later' && item.rawBill && (
                       <>
+                        <button type="button" className="gb-unsave" onClick={()=>removeBookmarks([billKey(item.rawBill!)])}>Unsave</button>
                         <button
                           type="button"
                           onClick={() => handleMarkPaidManually(item.rawBill!)}
@@ -830,7 +755,7 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
                             type="button"
                             onClick={() => onOpenPay(item.rawBill!)}
                             style={{
-                              background: 'var(--primary)', border: '1px solid var(--border-strong)', color: 'var(--text-primary)',
+                              background: 'var(--primary)', border: '1px solid var(--border-strong)', color: 'var(--on-primary)',
                               borderRadius: 6, padding: '5px 12px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer',
                               boxShadow: 'var(--shadow-sm)',
                             }}
@@ -929,8 +854,6 @@ export function DonationsTab({ bills, activity, leaderboard = [], loading = fals
             </button>
           </div>
         </div>
-      )}
-        </>
       )}
     </div>
   )

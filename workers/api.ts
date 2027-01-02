@@ -1,3 +1,4 @@
+import { xstocksMarket } from '../server/xstocks'
 import {firstPaymentBlock,scanPayments,type Progress} from '../server/paymentIndex'
 import { readBillMetadata, resolveBillMetadataUrl } from '../src/metadata-response'
 /**
@@ -13,7 +14,6 @@ import { createPublicClient, formatUnits, http, parseAbi, parseUnits, verifyMess
 import {
   fetchTxReceipt,
   verifyCreatedReceiptLogs,
-  verifyErc20TransferLog,
   verifyPaymentReceiptLogs,
   verifyProfileSignature,
 } from '../server/onchainVerify'
@@ -403,6 +403,10 @@ export default {
       if (requestedChain !== null && !['57073', '763373'].includes(requestedChain)) {
         return json({ error: 'Unsupported network' }, 400)
       }
+      if (path === '/api/xstocks' && request.method === 'GET') {
+        const result = await xstocksMarket(false)
+        return json(result.data, result.status)
+      }
       if (path === '/api/market' && request.method === 'GET') {
         const result = await marketHistory(url.searchParams.get('symbol') || '', url.searchParams.get('period') || '')
         return json(result.data, result.status)
@@ -670,7 +674,8 @@ export default {
         const parsed = await readJsonBody<{ paidBy?: string; amountUsdc?: string; txHash?: string; fullPay?: boolean; assetAddress?: string; assetSymbol?: string }>(request)
         if (!parsed.ok) return json({ error: 'Invalid JSON body' }, 400)
         const body = parsed.data
-        if (!body.paidBy || !body.txHash) {
+        if (typeof body.paidBy !== 'string' || !/^0x[0-9a-f]{40}$/i.test(body.paidBy) ||
+            typeof body.txHash !== 'string' || !/^0x[0-9a-f]{64}$/i.test(body.txHash)) {
           return json({ error: 'paidBy and txHash are required' }, 400)
         }
         const row = await env.DB.prepare(
@@ -697,6 +702,7 @@ export default {
           const verified = verifyPaymentReceiptLogs(receipt, {
             contractAddress,
             expectedBillId: row.onchain_bill_id,
+            expectedAmountUsdc: row.amount_usdc,
             expectedPayer: body.paidBy,
           })
           if (!verified.ok) {

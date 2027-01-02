@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useStockRegistry } from './useStockRegistry'
+import { useEffect, useSyncExternalStore, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAccount, useBalance, useReadContracts } from 'wagmi'
 import { erc20Abi, formatUnits } from 'viem'
@@ -39,7 +40,14 @@ const sections = [
 ] as const
 const tokens = [usdc, ...stocks]
 const history = new Map<string, Point[]>()
+const noSamples: Point[] = []
+const listeners = new Set<() => void>()
+function subscribeHistory(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
 function usePortfolio() {
+  const registry = useStockRegistry()
   const { address } = useAccount()
   const gas = useBalance({ address, chainId: 57073, query: { enabled: !!address, refetchInterval: 30000 } })
   const balances = useReadContracts({
@@ -68,10 +76,14 @@ function usePortfolio() {
     const raw = s === eth ? gas.data?.value : (balances.data?.[i]?.result as bigint | undefined)
     const units = address && raw !== undefined ? Number(formatUnits(raw, s.decimals)) : undefined
     const usd = prices.data?.[s.address.toLowerCase()]
-    const price = usd && usd > 0 && !prices.isError ? usd : undefined
+    const listing = registry.listing(s.symbol)
+    const fallback = Number.isFinite(usd) && usd && usd > 0 && !prices.isError ? usd : undefined
+    const price = listing?.usd ?? fallback
     return {
       ...s,
       units,
+      name: listing?.name ?? s.name,
+      source: listing?.usd ? "xStocks" : fallback ? "LI.FI" : undefined,
       price,
       value: units === 0 ? 0 : price && units !== undefined ? price * units : undefined,
     }
@@ -79,19 +91,19 @@ function usePortfolio() {
   const total = assets.every((s) => s.value !== undefined)
     ? assets.reduce((sum, s) => sum + s.value!, 0)
     : undefined
-  const [samples, setSamples] = useState<Point[]>([])
+  const samples = useSyncExternalStore(subscribeHistory, () =>
+    (address && history.get(address)) || noSamples)
   useEffect(() => {
     if (!address || total === undefined) return
-    const last = history.get(address) ?? []
+    const last = history.get(address) ?? noSamples
     const now = Math.floor(Date.now() / 1000)
     if (!last.length || now - last[last.length - 1][0] >= 25) {
-      last.push([now, total, total, total, total])
-      if (last.length > 3000) last.shift()
-      history.set(address, last)
+      const sample: Point = [now, total, total, total, total]
+      history.set(address, [...last.slice(-2999), sample])
+      listeners.forEach(notify => notify())
     }
-    setSamples([...last])
   }, [address, total, balances.dataUpdatedAt])
-  return { assets, total, samples, loading: balances.isLoading || gas.isLoading || prices.isLoading, prices }
+  return { assets, total, samples, loading: registry.query.isLoading || balances.isLoading || gas.isLoading || prices.isLoading, prices }
 }
 type Row = ReturnType<typeof usePortfolio>['assets'][number]
 const qty = (n?: number) =>
@@ -137,6 +149,11 @@ function Market({
       return []
     }
   })
+  const registry = useStockRegistry()
+  const term = search.trim().toLowerCase()
+  const discovered = term && filter === 'Explore' ? registry.rows?.filter(r =>
+    !stocks.some(s => s.symbol === r.symbol) && (r.symbol + ' ' + r.name).toLowerCase().includes(term)
+  ).slice(0, 20) ?? [] : []
   const active = rows.find((s) => s.symbol === stock)!
   function watch(symbol: string) {
     const next = saved.includes(symbol) ? saved.filter((x) => x !== symbol) : [...saved, symbol]
@@ -167,12 +184,16 @@ function Market({
             onChange={(e) => choose(e.target.value)}
           >
             {rows.map((s) => (
-              <option key={s.symbol} value={s.symbol}>
-                {s.symbol} · {s.name}
+              <option key={s.symbol} value={s.symbol} disabled={!!registry.pause(s.symbol)}>
+                {s.symbol} · {s.name}{registry.pause(s.symbol) ? ' · Paused' : ''}
               </option>
             ))}
           </select>
         </div>
+        <small>
+          {active.price ? dollars(active.price) + ' · ' + active.source + ' reference' :
+            loading ? 'Checking price…' : 'Reference price unavailable'}
+        </small>
         <Exchange
           key={stock}
           stock={stock}
@@ -210,7 +231,7 @@ function Market({
             ))}
           </div>
           <div className="fin-row">
-            <small>Asset ({shown.length})</small>
+            <small>Asset ({shown.length + discovered.length})</small>
             <small>{filter === 'Holdings' ? 'Units' : 'Indicative USD'}</small>
           </div>
           <div className="df-scroll">
@@ -225,7 +246,8 @@ function Market({
                   <Star size={16} fill={saved.includes(s.symbol) ? 'currentColor' : 'none'} />
                 </button>
                 <button
-                  disabled={busy}
+                  disabled={busy || !!registry.pause(s.symbol)}
+                  title={registry.pause(s.symbol)}
                   className="df-asset"
                   aria-pressed={s === active}
                   onClick={() => {
@@ -240,13 +262,19 @@ function Market({
                 >
                   <AssetName row={s} />
                   <span>
-                    {filter === 'Holdings' ? qty(s.units) : s.price ? dollars(s.price) : loading ? '…' : '—'}
+                    {filter === 'Holdings' ? qty(s.units) : registry.pause(s.symbol) ? 'Paused' : s.price ? dollars(s.price) + ' · ' + s.source : loading ? '…' : '—'}
                   </span>
                 </button>
               </div>
             ))}
+            {discovered.map(s => (
+              <div className="fin-row" key={s.symbol}>
+                <span>{s.symbol} · {s.name}</span>
+                <small>{s.halted ? 'Halted' : 'View only'}</small>
+              </div>
+            ))}
           </div>
-          {!shown.length &&
+          {!shown.length && !discovered.length &&
             (filter === 'Holdings' && !address ? (
               <p>Connect your wallet at the top right to see your holdings.</p>
             ) : (
@@ -262,7 +290,8 @@ function Market({
                         : 'No xStocks held on Ink.'}
               </p>
             ))}
-          <small>LI.FI prices · Trade quotes may differ.</small>
+          {registry.query.isError ? <p role="status">Registry unavailable. Trading paused. <button onClick={()=>registry.query.refetch()}>Retry</button></p>
+            : <small>{registry.rows?.length ?? '…'} Ink assets searchable · Indicative prices only.</small>}
         </section>
       </div>
     </div>
@@ -310,7 +339,7 @@ export function Hub({
         ) : tab === 'swap' || tab === 'bridge' ? (
           <section className="fin-card df-exchange">
             <h2>{tab === 'swap' ? 'Swap' : 'Bridge'}</h2>
-            <Exchange mode={tab} onBusy={setBusy} />
+            <Exchange key={tab} mode={tab} onBusy={setBusy} />
           </section>
         ) : (
           <Portfolio
@@ -391,7 +420,7 @@ function Portfolio({
     <>
       {prices.isError && (
         <div className="fin-row" role="status">
-          Prices unavailable <button onClick={() => prices.refetch()}>Retry</button>
+          LI.FI fallback unavailable <button onClick={() => prices.refetch()}>Retry</button>
         </div>
       )}
       {market ? (
@@ -483,10 +512,10 @@ function Portfolio({
                   }}
                 >
                   <AssetName row={s} />
-                  {s.price ? dollars(s.price) : loading ? '…' : '—'}
+                  {s.price ? dollars(s.price) + ' · ' + s.source : loading ? '…' : '—'}
                 </button>
               ))}
-              <small>Indicative prices from LI.FI</small>
+              <small>xStocks reference prices · LI.FI fallback</small>
             </section>
             <section className="fin-card">
               <div className="fin-row">

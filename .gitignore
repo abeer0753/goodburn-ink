@@ -10,6 +10,17 @@ server/data/
 .DS_Store
 .wrangler-local-config/
 .agents/
+.taste-skill/
+/skills-lock.json
+/AGENTS.md
+/BACKEND_PLAN.md
+/WHITEPAPER.md
+/plan.md
+/docs/superpowers/
+/docs/BASE_MIGRATION_CHECKLIST.md
+/docs/base llm.md
+/docs/DOMAIN_AND_SUBDOMAINS.md
+/docs/EXTERNAL_BILL_ROLLOUT.md
 *.jsonl
 *.lnk
 *.code-workspace
